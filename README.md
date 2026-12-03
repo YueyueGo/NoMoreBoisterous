@@ -4,7 +4,7 @@
 
 一款常驻 Windows 系统托盘的桌面天气软件，参考 [TrayWeather](https://github.com/FelixdelasPozas/TrayWeather) 的思路，用 Electron 重写为现代化的界面与托盘体验。名字取自每天出门前那句最实在的疑问——降水预报（未来两小时 + 逐小时柱状图）因此被放在首页最显眼的位置。
 
-**下载**：[`NoMoreBoisterous-1.4.0-win64.zip`](https://github.com/YueyueGo/NoMoreBoisterous/releases/download/v1.4.0/NoMoreBoisterous-1.4.0-win64.zip)（绿色版，129MB）。解压到任意目录，双击 `今天能不能不下雨.exe` 即用——无需安装、无需管理员权限，关掉面板后驻留系统托盘。想开机自启就在设置里打开开关。
+**下载**：[`NoMoreBoisterous-1.4.1-win64.zip`](https://github.com/YueyueGo/NoMoreBoisterous/releases/download/v1.4.1/NoMoreBoisterous-1.4.1-win64.zip)（绿色版，105MB）。解压到任意目录，双击 `今天能不能不下雨.exe` 即用——无需安装、无需管理员权限，关掉面板后驻留系统托盘。想开机自启就在设置里打开开关。
 
 ![主界面](docs/main.png)
 
@@ -193,9 +193,22 @@ scripts/
 
 **托盘图标是代码直接画出来的**，没有引入任何图形库：天气符号用有符号距离场（SDF）描述，光栅器做 4×4 超采样抗锯齿与 src-over 合成，再用自写的 PNG 编码器（zlib + CRC32）输出位图，交给 `nativeImage` 生成托盘图标。温度数字使用 5×7 / 3×5 两套点阵字体，按图标尺寸自动切换，因此图标在任何 DPI 下都清晰，且无需打包一堆静态图片。
 
-**字体**：界面统一使用随包分发的 **Noto Sans SC（思源黑体简体）** `renderer/fonts/NotoSansSC-{Regular,Medium,Bold}.otf`，三档 `@font-face` 分别覆盖 100–450 / 451–550 / 551–900 字重，无需用户系统安装，也不依赖系统里有苹方或微软雅黑。字体授权为 **SIL Open Font License 1.1**，可自由随软件分发（许可证原文见 `renderer/fonts/OFL.txt`）。
+**字体**：界面统一使用随包分发的 **Noto Sans SC（思源黑体简体）** 可变字体 `renderer/fonts/NotoSansSC-VF.woff2`（7.2MB）。它是 OpenType 可变字体（`wght` 100–900 单一轴向），一个文件覆盖全部字重与 3.1 万个字形，用一条 `@font-face` 声明 `font-weight: 100 900` 即可，浏览器按需插值——比原先三份静态 OTF（24MB）小 70%，且字重是真正的连续值。字体授权为 **SIL Open Font License 1.1**，可自由随软件分发（许可证原文见 `renderer/fonts/OFL.txt`）。
 
 **天气符号与界面配色同源**：托盘图标、面板大图标、7 天列表图标都基于同一套天气代码（`CLEAR_DAY`、`PARTLY_CLOUDY_NIGHT`、`MODERATE_RAIN` 等），面板背景光晕颜色随天气类别切换。
+
+## 体积构成与瘦身
+
+绿色目录从 **294MB 降到 237MB**（zip 从 128MB 降到 105MB），功能没有任何删减。构成变化如下：
+
+| 项目 | 之前 | 现在 | 说明 |
+| --- | --- | --- | --- |
+| `今天能不能不下雨.exe` | 180MB | 180MB | Electron 运行时本体（Chromium + Node + V8 静态链接），**无法压缩**；改写它的资源会让代码签名失效、被智能应用控制拦截 |
+| `locales/` 语言包 | 41MB（55 个） | 1MB（2 个） | 只保留 `zh-CN` 与 `en-US`。原先带着印地语、泰米尔语、泰卢固语等 53 个用不上的语言包，每个 0.3–1.4MB，纯浪费 |
+| `renderer/fonts/` | 24MB（3 份 OTF） | 7.2MB（1 份 WOFF2 可变字体） | 见上节 |
+| 其余（icudtl / ANGLE / paks） | 48MB | 48MB | Chromium 运行必需，删任何一个都可能导致白屏或花屏 |
+
+`build` 配置里对应的一行是 `"electronLanguages": ["zh-CN", "en-US"]`。再往下压只剩 Electron 本体，常规手段（删 `vk_swiftshader.dll`、`d3dcompiler_47.dll`）会让没有显卡驱动 / 远程桌面的机器直接白屏，属于「省 10MB 换一堆兼容性工单」，不做。
 
 ## 字体选型
 
@@ -209,7 +222,14 @@ scripts/
 | 阿里巴巴普惠体 | 免费商用 | 可嵌入 | 字面偏传统 |
 | 得意黑 Smiley Sans | SIL OFL 1.1 | 可自由分发 | 风格强烈，只适合标题 |
 
-想换字体只需两步：把新字体的 Regular / Medium / Bold 放进 `renderer/fonts/`，改 `styles.css` 与 `hover.css` 开头的三个 `@font-face`（`font-family` 名 + 文件路径）。`font-weight` 区间保持 100–450 / 451–550 / 551–900 即可，界面里所有字重都落在这三段内。
+**本项目用的是可变字体**（`wght` 100–900，单文件）。换字体时优先选可变字体：放进 `renderer/fonts/`，改 `styles.css` 与 `hover.css` 开头那一条 `@font-face`（`font-family` 名 + 文件路径）即可。若拿到的是静态字重（Regular / Medium / Bold 三份），就写三条 `@font-face`，`font-weight` 分别声明 `100 450`、`451 550`、`551 900`——界面里所有字重都落在这三段内。用 `fonttools` 把 OTF 转成 WOFF2 还能再省一半体积：`python -c "from fontTools.ttLib import TTFont; f=TTFont(src); f.flavor='woff2'; f.save(dst)"`。
+
+## 常见问题
+
+**任务栏设置里出现好几条 「Electron」？**
+那一条对应的是「某个 exe 路径曾经注册过托盘图标」。开发期从 `dist10`、`dist11`… 各跑一次，Windows 就会各留一条记录，名字取自 exe 内嵌的产品名——本项目为绕过智能应用控制没有改写 exe 资源（改了签名就失效、会被直接拦截），所以显示的是 Electron 而不是「今天能不能不下雨」，图标本身是我们的。
+
+清理办法：`HKCU\Control Panel\NotifyIconSettings` 下每个子键都带 `ExecutablePath`，删掉路径已不存在的子键即可，删完重开设置页就干净了（v1.4.1 起应用在截图/取数调试模式下不再写开机自启项，也不会再把自启指到构建目录）。
 
 ## 说明
 

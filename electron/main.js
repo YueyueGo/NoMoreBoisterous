@@ -400,6 +400,9 @@ function loginItemState() {
 
 function applyLoginItem() {
   if (!app.isPackaged) return false;
+  // 截图 / 取数模式只是调试，不碰开机自启——否则从 dist 目录试跑一次
+  // 就会把自启项改到临时构建目录上。
+  if (SHOT_MODE || SHOT_EVAL) return false;
   try {
     // 迁移：清掉旧 AppUserModelId 名下的自启动项，避免登录时拉起已失效的旧路径
     app.setLoginItemSettings({ openAtLogin: false, name: 'com.clearwin.weather' });
