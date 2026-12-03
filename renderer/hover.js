@@ -1,0 +1,95 @@
+'use strict';
+/* 托盘悬停详情卡片 */
+
+const $ = (id) => document.getElementById(id);
+
+let cfg = { units: 'c' };
+
+const unitSym = () => (cfg.units === 'f' ? '℉' : '℃');
+const conv = (c) => (c === null || c === undefined || Number.isNaN(Number(c))
+  ? null
+  : cfg.units === 'f' ? Math.round((Number(c) * 9) / 5 + 32) : Math.round(Number(c)));
+const t = (c) => (conv(c) === null ? '—' : `${conv(c)}°`);
+
+function condTheme(code) {
+  const c = String(code || 'CLOUDY');
+  if (c.includes('THUNDER') || c.includes('STORM')) return 'thunder';
+  if (c.includes('SNOW')) return 'snow';
+  if (c.includes('RAIN')) return 'rain';
+  if (c.includes('HAZE') || c.includes('FOG') || c.includes('DUST') || c.includes('SAND')) return 'fog';
+  if (c.includes('CLEAR_NIGHT')) return 'clear-night';
+  if (c.includes('CLEAR')) return 'clear-day';
+  if (c.includes('PARTLY')) return 'partly';
+  return 'cloudy';
+}
+
+function fmtTime(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function render(payload) {
+  cfg = (payload && payload.config) || cfg;
+  const w = payload && payload.weather;
+  const err = payload && payload.error;
+  const hv = $('hv');
+
+  if (!w) {
+    $('hvLoc').textContent = '今天能不能不下雨';
+    $('hvIcon').innerHTML = WeatherIcons.build('CLOUDY', { size: 56 });
+    $('hvTemp').textContent = '--';
+    $('hvCond').textContent = err ? '获取失败' : '加载中…';
+    $('hvFeels').textContent = err ? err.message : '正在获取天气数据';
+    $('hvStats').innerHTML = '';
+    $('hvRange').textContent = '';
+    $('hvTime').textContent = '';
+    $('hvRain').style.display = 'none';
+    return;
+  }
+
+  const cur = w.current;
+  hv.dataset.cond = condTheme(cur.code);
+  $('hvRain').style.display = '';
+  $('hvLoc').textContent = `${w.location.name} · ${cur.text}`;
+  $('hvIcon').innerHTML = WeatherIcons.build(cur.code, { size: 56 });
+  $('hvTemp').textContent = conv(cur.temp) === null ? '--' : String(conv(cur.temp));
+  $('hvCond').textContent = cur.text;
+  $('hvFeels').textContent = `体感 ${t(cur.feelsLike)}`;
+
+  const stats = [];
+  if (cur.humidity !== null && cur.humidity !== undefined) stats.push(['湿度', `${cur.humidity}%`, '']);
+  if (cur.windSpeed !== null && cur.windSpeed !== undefined) stats.push(['风速', `${Math.round(cur.windSpeed)} km/h`, '']);
+  if (cur.aqi !== null && cur.aqi !== undefined) stats.push(['AQI', `${cur.aqi}`, `lv${cur.aqiLevel || ''}`]);
+  $('hvStats').innerHTML = stats
+    .slice(0, 3)
+    .map(([k, v, cls]) => `<div class="hv-stat"><div class="k">${k}</div><div class="v ${cls}">${v}</div></div>`)
+    .join('');
+
+  const d0 = w.daily && w.daily[0];
+  $('hvRange').textContent = d0 ? `最高 ${t(d0.max)} / 最低 ${t(d0.min)}` : '';
+  $('hvTime').textContent = `${err ? '⚠ 离线 · ' : ''}${fmtTime(w.updatedAt)} 更新`;
+
+  // 未来两小时降水提示
+  const rainBox = $('hvRain');
+  let rainMsg = '';
+  let wet = false;
+  if (w.minutely && w.minutely.description) {
+    rainMsg = w.minutely.description;
+    wet = Array.isArray(w.minutely.series) && w.minutely.series.some((v) => Number(v) > 0.03);
+  } else {
+    const next2 = (w.hourly || []).slice(0, 2).map((h) => Number(h.precip) || 0);
+    const m = Math.max(...next2, 0);
+    if (m > 0.05) {
+      rainMsg = `未来两小时有降水 ${m.toFixed(1)} mm/h`;
+      wet = true;
+    } else {
+      rainMsg = '未来两小时无降水';
+    }
+  }
+  rainBox.classList.toggle('dry', !wet);
+  $('hvRainText').textContent = rainMsg;
+  $('hvRainText').title = rainMsg;
+}
+
+cw.on('hover:data', render);

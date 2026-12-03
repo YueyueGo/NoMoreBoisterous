@@ -1,0 +1,119 @@
+@font-face {
+  font-family: "PingFang Pro SC";
+  src: url("fonts/PingFangProSC-Regular.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  width: 100%; height: 100%;
+  background: transparent;
+  font-family: "PingFang Pro SC", "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  color: #eaf1fb;
+  overflow: hidden;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 卡片外只留 12px：窗口是透明的，阴影超出窗口就会被硬边裁掉，
+   看起来像多了一圈半透明底色，所以阴影半径必须小于这圈留白 */
+body { padding: 12px; }
+
+.hv {
+  position: relative;
+  width: 100%; height: 100%;
+  border-radius: 16px;
+  padding: 13px 16px 11px;
+  background: linear-gradient(160deg, rgba(16, 25, 41, 0.97), rgba(10, 17, 29, 0.98));
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 2px 9px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  animation: hvIn 0.18s ease-out both;
+}
+
+@keyframes hvIn {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+.hv-glow {
+  position: absolute; right: -50px; top: -60px; width: 190px; height: 190px;
+  border-radius: 50%; filter: blur(34px); opacity: 0.4;
+  background: #3b6bff;
+  transition: background 0.8s;
+}
+.hv[data-cond="clear-day"] .hv-glow { background: #f0a03a; }
+.hv[data-cond="clear-night"] .hv-glow { background: #4356c9; }
+.hv[data-cond="rain"] .hv-glow { background: #2f7fc4; }
+.hv[data-cond="snow"] .hv-glow { background: #6fb6e0; }
+.hv[data-cond="thunder"] .hv-glow { background: #7a4dd0; }
+.hv[data-cond="fog"] .hv-glow { background: #5a6c82; }
+
+.hv-top { display: flex; align-items: flex-start; justify-content: space-between; position: relative; z-index: 2; height: 24px; padding-right: 46px; }
+.hv-loc { font-size: 12px; color: rgba(234, 241, 251, 0.72); padding-top: 2px; }
+.hv-ic { position: absolute; right: 6px; top: 2px; opacity: 0.95; }
+.hv-ic .wx-icon { animation: bob 5s ease-in-out infinite; }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+
+.hv-mid { display: flex; align-items: flex-end; position: relative; z-index: 2; }
+.hv-temp {
+  display: flex; align-items: flex-start;
+  font-size: 46px; font-weight: 250; line-height: 1; letter-spacing: -2px;
+  font-variant-numeric: tabular-nums;
+}
+.hv-temp .d { font-size: 20px; margin-top: 4px; color: rgba(234, 241, 251, 0.65); }
+.hv-sub { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: rgba(234, 241, 251, 0.62); margin-top: 3px; }
+.hv-sub #hvCond { color: rgba(234, 241, 251, 0.9); font-weight: 500; }
+.hv-sub .sep { opacity: 0.4; }
+
+.hv-line { height: 1px; background: rgba(255, 255, 255, 0.08); margin: 9px 0 8px; }
+
+.hv-stats { display: flex; gap: 6px; }
+.hv-stat {
+  flex: 1; min-width: 0; padding: 5px 8px; border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.hv-stat .k { font-size: 9.5px; color: rgba(234, 241, 251, 0.42); }
+.hv-stat .v { font-size: 12px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.hv-stat .v.lv1 { color: #6ee7a8; }
+.hv-stat .v.lv2 { color: #c4e86e; }
+.hv-stat .v.lv3 { color: #fbbf24; }
+.hv-stat .v.lv4 { color: #fb923c; }
+.hv-stat .v.lv5 { color: #f87171; }
+.hv-stat .v.lv6 { color: #c084fc; }
+
+.hv-foot {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-top: auto; padding-top: 8px;
+  font-size: 10px; color: rgba(234, 241, 251, 0.42);
+}
+
+.hv-rain {
+  display: flex; align-items: center; gap: 5px;
+  margin-top: 7px; padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(96, 165, 250, 0.13);
+  border: 1px solid rgba(120, 180, 255, 0.18);
+  font-size: 10.5px; color: #cfe4ff;
+  white-space: nowrap; overflow: hidden;
+}
+.hv-rain svg { flex: 0 0 auto; opacity: 0.85; }
+.hv-rain span { overflow: hidden; text-overflow: ellipsis; }
+.hv-rain.dry {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.07);
+  color: rgba(234, 241, 251, 0.55);
+}
+
+.wc-spin { animation: rotate 46s linear infinite; transform-origin: 32px 32px; }
+@keyframes rotate { to { transform: rotate(360deg); } }
+.wc-rain { animation: rainFall 1.7s ease-in-out infinite; }
+@keyframes rainFall { 0% { opacity: 0; transform: translateY(-3px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(5px); } }
+.wc-fog { animation: fogDrift 3.4s ease-in-out infinite; }
+@keyframes fogDrift { 0%, 100% { transform: translateX(-1.5px); } 50% { transform: translateX(1.5px); } }

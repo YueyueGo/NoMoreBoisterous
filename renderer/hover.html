@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'" />
+<link rel="stylesheet" href="hover.css" />
+</head>
+<body>
+  <div class="hv" id="hv" data-cond="cloudy">
+    <div class="hv-glow"></div>
+    <div class="hv-top">
+      <div class="hv-loc" id="hvLoc">—</div>
+      <div class="hv-ic" id="hvIcon"></div>
+    </div>
+    <div class="hv-mid">
+      <div class="hv-temp"><span id="hvTemp">--</span><span class="d">°</span></div>
+    </div>
+    <div class="hv-sub"><span id="hvCond">—</span><span class="sep">·</span><span id="hvFeels">体感 —</span></div>
+    <div class="hv-line"></div>
+    <div class="hv-stats" id="hvStats"></div>
+    <div class="hv-rain" id="hvRain">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3.5s6 6.4 6 10.5a6 6 0 0 1-12 0c0-4.1 6-10.5 6-10.5z"/></svg>
+      <span id="hvRainText">—</span>
+    </div>
+    <div class="hv-foot">
+      <span id="hvRange">—</span>
+      <span id="hvTime">—</span>
+    </div>
+  </div>
+  <script src="icons.js"></script>
+  <script src="hover.js"></script>
+</body>
+</html>

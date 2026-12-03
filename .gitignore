@@ -1,0 +1,15 @@
+node_modules/
+dist*/
+*.log
+.DS_Store
+Thumbs.db
+right_edge.png
+
+# 打包产物：只保留免安装 exe，绿色目录 / 调试信息不入库
+release/*
+!release/*.exe
+
+# build 目录只留应用图标（其余是调试截图与请求夹具）
+build/*
+!build/icon.png
+!build/icon.ico

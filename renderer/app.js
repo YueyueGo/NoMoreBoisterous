@@ -1,0 +1,895 @@
+'use strict';
+/* 今天能不能不下雨 - 渲染进程 */
+
+const $ = (id) => document.getElementById(id);
+const svgNS = 'http://www.w3.org/2000/svg';
+
+const state = {
+  config: null,
+  weather: null,
+  error: null,
+  loading: false,
+  version: '',
+};
+
+/* ---------------------------- 基础工具 ---------------------------- */
+
+const round = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? null : Math.round(Number(v)));
+
+function unitSymbol() {
+  return state.config && state.config.units === 'f' ? '℉' : '℃';
+}
+
+function fmtTemp(c, withUnit = false) {
+  const v = round(c);
+  if (v === null) return '—';
+  const n = state.config && state.config.units === 'f' ? Math.round((v * 9) / 5 + 32) : v;
+  return `${n}${withUnit ? unitSymbol() : '°'}`;
+}
+
+function fmtTempNum(c) {
+  const v = round(c);
+  if (v === null) return '--';
+  return String(state.config && state.config.units === 'f' ? Math.round((v * 9) / 5 + 32) : v);
+}
+
+function fmtTime(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function condTheme(code) {
+  const c = String(code || 'CLOUDY');
+  if (c.includes('THUNDER') || c.includes('STORM')) return 'thunder';
+  if (c.includes('SNOW')) return 'snow';
+  if (c.includes('RAIN')) return 'rain';
+  if (c.includes('HAZE') || c.includes('FOG') || c.includes('DUST') || c.includes('SAND')) return 'fog';
+  if (c.includes('CLEAR_NIGHT')) return 'clear-night';
+  if (c.includes('CLEAR')) return 'clear-day';
+  if (c.includes('PARTLY')) return 'partly';
+  return 'cloudy';
+}
+
+function toast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+/* ---------------------------- 渲染：头部 ---------------------------- */
+
+function renderHeader() {
+  const w = state.weather;
+  const cfg = state.config || {};
+  const loc = (w && w.location) || cfg.location || {};
+  $('locName').textContent = loc.name || '未知位置';
+  const parts = [];
+  if (loc.admin && loc.admin !== loc.name) parts.push(loc.admin);
+  if (w) parts.push(`${fmtTime(w.updatedAt)} 更新`);
+  $('locSub').textContent = parts.join(' · ') || '—';
+
+  const src = $('srcName');
+  src.textContent = w && w.providerName ? `数据来源 · ${w.providerName}` : '';
+}
+
+/* ---------------------------- 渲染：当前天气 ---------------------------- */
+
+function renderHero() {
+  const w = state.weather;
+  const cur = w && w.current;
+  const shell = $('shell');
+
+  if (!cur) {
+    $('condText').textContent = state.error ? '获取失败' : '加载中…';
+    $('feelsText').textContent = state.error ? state.error.message : '正在获取天气数据';
+    $('tempVal').textContent = '--';
+    $('rangeText').textContent = '最高 —° · 最低 —°';
+    $('heroIcon').innerHTML = WeatherIcons.build('CLOUDY', { size: 112 });
+    $('chips').innerHTML = '';
+    $('rainRibbon').classList.add('dry');
+    $('rainText').textContent = state.error ? '降水数据不可用' : '正在获取降水信息…';
+    return;
+  }
+
+  shell.dataset.cond = condTheme(cur.code);
+  $('condText').textContent = cur.text || '—';
+  $('feelsText').textContent = `体感 ${fmtTemp(cur.feelsLike)}`;
+  $('tempVal').textContent = fmtTempNum(cur.temp);
+  $('heroIcon').innerHTML = WeatherIcons.build(cur.code, { size: 112 });
+
+  const d0 = w.daily && w.daily[0];
+  $('rangeText').textContent = d0
+    ? `最高 ${fmtTemp(d0.max)} · 最低 ${fmtTemp(d0.min)}${cur.comfort ? ' · ' + cur.comfort : ''}`
+    : '—';
+
+  const chips = [];
+  if (cur.aqi !== null && cur.aqi !== undefined) {
+    chips.push(`<span class="chip"><i class="qe lv${cur.aqiLevel || 1}"></i>AQI <b>${cur.aqi}</b> ${cur.aqiText || ''}</span>`);
+  }
+  if (cur.windSpeed !== null && cur.windSpeed !== undefined) {
+    chips.push(`<span class="chip">${cur.windText || '风'} <b>${cur.windSpeed}</b> km/h</span>`);
+  }
+  if (w.astro && w.astro.sunrise) {
+    chips.push(`<span class="chip">日出 <b>${fmtTime(w.astro.sunrise)}</b></span>`);
+    chips.push(`<span class="chip">日落 <b>${fmtTime(w.astro.sunset)}</b></span>`);
+  }
+  $('chips').innerHTML = chips.join('');
+}
+
+/* ---------------------------- 渲染：指标 ---------------------------- */
+
+function renderStats() {
+  const cur = state.weather && state.weather.current;
+  const set = (id, val, sub, subId) => {
+    $(id).innerHTML = val;
+    if (subId) $(subId).textContent = sub === null || sub === undefined ? '—' : sub;
+  };
+
+  if (!cur) {
+    ['stHum', 'stWind', 'stPres', 'stVis', 'stUv', 'stCloud'].forEach((id) => {
+      $(id).textContent = '—';
+    });
+    ['stHumSub', 'stWindSub', 'stUvSub'].forEach((id) => ($(id).textContent = '—'));
+    return;
+  }
+
+  set('stHum', cur.humidity !== null ? `${cur.humidity}<small>%</small>` : '—', cur.humidity >= 70 ? '偏潮湿' : cur.humidity <= 30 ? '偏干燥' : '舒适', 'stHumSub');
+  set('stWind', cur.windSpeed !== null ? `${Math.round(cur.windSpeed)}<small>km/h</small>` : '—', cur.windText || '—', 'stWindSub');
+  set('stPres', cur.pressure !== null ? `${cur.pressure}` : '—', null, null);
+  set('stVis', cur.visibility !== null ? `${cur.visibility}` : '—', null, null);
+  set('stUv', cur.uv !== null && cur.uv !== undefined ? `${cur.uv}` : '—', cur.uvText || '—', 'stUvSub');
+  set('stCloud', cur.cloud !== null ? `${cur.cloud}` : '—', null, null);
+}
+
+/* ---------------------------- 渲染：24 小时曲线 ---------------------------- */
+
+let chartHoverIndex = -1;
+
+const HOUR_W = 38; // 每小时占的像素宽度，超出容器时可左右拖动
+
+function renderChart() {
+  const svg = $('chart');
+  const wrap = $('chartWrap');
+  const pan = $('chartPan');
+  const h = wrap.clientHeight;
+  const list = (state.weather && state.weather.hourly ? state.weather.hourly : []).slice(0, 24);
+
+  // 内容比容器宽时才能拖；不足时按容器宽铺满
+  const w = Math.max(pan.clientWidth, list.length * HOUR_W);
+  svg.style.width = `${w}px`;
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.innerHTML = '';
+  $('chartUnit').textContent = state.config && state.config.units === 'f' ? '℉' : '℃';
+
+  if (!list.length) {
+    const t = document.createElementNS(svgNS, 'text');
+    t.setAttribute('x', w / 2);
+    t.setAttribute('y', h / 2);
+    t.setAttribute('fill', 'rgba(234,241,251,.35)');
+    t.setAttribute('font-size', '12');
+    t.setAttribute('text-anchor', 'middle');
+    t.textContent = '暂无逐小时数据';
+    svg.appendChild(t);
+    return;
+  }
+
+  const padX = 16;
+  const padTop = 34;
+  const padBottom = 30;
+  const plotH = Math.max(40, h - padTop - padBottom);
+  const n = list.length;
+  const temps = list.map((x) => (x.temp === null ? 0 : x.temp));
+  let tMin = Math.min(...temps);
+  let tMax = Math.max(...temps);
+  if (tMax - tMin < 4) {
+    const mid = (tMax + tMin) / 2;
+    tMin = mid - 2;
+    tMax = mid + 2;
+  }
+  const xOf = (i) => padX + (i * (w - padX * 2)) / Math.max(1, n - 1);
+  const yOf = (t) => padTop + ((tMax - t) / (tMax - tMin)) * (plotH - 8);
+
+  const pts = list.map((item, i) => ({ x: xOf(i), y: yOf(item.temp === null ? 0 : item.temp), item }));
+
+  const defs = document.createElementNS(svgNS, 'defs');
+  defs.innerHTML = `
+    <linearGradient id="lineG" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8ecbff"/><stop offset="55%" stop-color="#ffd27a"/><stop offset="100%" stop-color="#ff9b6b"/>
+    </linearGradient>
+    <linearGradient id="areaG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="rgba(255,206,120,.30)"/><stop offset="100%" stop-color="rgba(255,206,120,0)"/>
+    </linearGradient>`;
+  svg.appendChild(defs);
+
+  // 网格线
+  for (let i = 0; i < 3; i++) {
+    const y = padTop + (plotH / 2.4) * i + 4;
+    const line = document.createElementNS(svgNS, 'line');
+    line.setAttribute('x1', padX - 6);
+    line.setAttribute('x2', w - padX + 6);
+    line.setAttribute('y1', y);
+    line.setAttribute('y2', y);
+    line.setAttribute('stroke', 'rgba(255,255,255,.055)');
+    line.setAttribute('stroke-dasharray', '3 5');
+    svg.appendChild(line);
+  }
+
+  const path = smoothPath(pts);
+  const area = `${path} L ${pts[pts.length - 1].x} ${padTop + plotH} L ${pts[0].x} ${padTop + plotH} Z`;
+
+  const areaEl = document.createElementNS(svgNS, 'path');
+  areaEl.setAttribute('d', area);
+  areaEl.setAttribute('fill', 'url(#areaG)');
+  svg.appendChild(areaEl);
+
+  const lineEl = document.createElementNS(svgNS, 'path');
+  lineEl.setAttribute('d', path);
+  lineEl.setAttribute('fill', 'none');
+  lineEl.setAttribute('stroke', 'url(#lineG)');
+  lineEl.setAttribute('stroke-width', '2.4');
+  lineEl.setAttribute('stroke-linecap', 'round');
+  lineEl.setAttribute('stroke-linejoin', 'round');
+  svg.appendChild(lineEl);
+
+  // 降水柱已由下方「降水 · 未来 24 小时」卡片承载，此处只保留温度曲线
+
+  // 温度标注与时间
+  list.forEach((item, i) => {
+    if (i % 3 !== 0) return;
+    const t = document.createElementNS(svgNS, 'text');
+    t.setAttribute('x', xOf(i));
+    t.setAttribute('y', yOf(item.temp) - 11);
+    t.setAttribute('text-anchor', 'middle');
+    t.setAttribute('font-size', '10.5');
+    t.setAttribute('fill', 'rgba(234,241,251,.78)');
+    t.textContent = `${fmtTempNum(item.temp)}°`;
+    svg.appendChild(t);
+
+    const label = document.createElementNS(svgNS, 'text');
+    label.setAttribute('x', xOf(i));
+    label.setAttribute('y', h - 9);
+    label.setAttribute('text-anchor', 'middle');
+    label.setAttribute('font-size', '10');
+    label.setAttribute('fill', i === 0 ? 'rgba(234,241,251,.85)' : 'rgba(234,241,251,.4)');
+    label.textContent = i === 0 ? '现在' : `${String(new Date(item.time).getHours()).padStart(2, '0')}时`;
+    svg.appendChild(label);
+  });
+
+  // 当前点
+  const dot = document.createElementNS(svgNS, 'circle');
+  dot.setAttribute('cx', pts[0].x);
+  dot.setAttribute('cy', pts[0].y);
+  dot.setAttribute('r', '3.6');
+  dot.setAttribute('fill', '#fff');
+  dot.setAttribute('stroke', 'rgba(255,180,90,.9)');
+  dot.setAttribute('stroke-width', '2');
+  svg.appendChild(dot);
+
+  // hover 指示点
+  const hoverDot = document.createElementNS(svgNS, 'circle');
+  hoverDot.setAttribute('r', '4');
+  hoverDot.setAttribute('fill', '#fff');
+  hoverDot.setAttribute('opacity', '0');
+  svg.appendChild(hoverDot);
+
+  const overlay = document.createElementNS(svgNS, 'rect');
+  overlay.setAttribute('x', 0);
+  overlay.setAttribute('y', 0);
+  overlay.setAttribute('width', w);
+  overlay.setAttribute('height', h);
+  overlay.setAttribute('fill', 'transparent');
+  svg.appendChild(overlay);
+
+  const tip = $('chartTip');
+  overlay.addEventListener('mousemove', (e) => {
+    if (pan.classList.contains('dragging')) return;
+    const rect = svg.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    let idx = 0;
+    let best = Infinity;
+    pts.forEach((p, i) => {
+      const d = Math.abs(p.x - mx);
+      if (d < best) {
+        best = d;
+        idx = i;
+      }
+    });
+    if (idx === chartHoverIndex && tip.classList.contains('show')) return;
+    chartHoverIndex = idx;
+    const p = pts[idx];
+    hoverDot.setAttribute('cx', p.x);
+    hoverDot.setAttribute('cy', p.y);
+    hoverDot.setAttribute('opacity', '1');
+    const it = p.item;
+    tip.innerHTML = `<div class="t-time">${String(new Date(it.time).getHours()).padStart(2, '0')}:00 · ${it.text || ''}</div>
+      <div class="t-main">${fmtTemp(it.temp)}　${Number(it.precip) > 0 ? '降水 ' + it.precip + 'mm' : (it.pop != null ? '降水概率 ' + it.pop + '%' : '无降水')}</div>`;
+    const tw = 128;
+    const tipX = p.x - pan.scrollLeft; // tip 相对外层容器定位，需要减去滚动偏移
+    tip.style.left = `${Math.min(Math.max(tipX, tw / 2 + 4), wrap.clientWidth - tw / 2 - 4)}px`;
+    tip.style.top = `${Math.max(p.y - 12, 40)}px`;
+    tip.classList.add('show');
+  });
+
+  overlay.addEventListener('mouseleave', () => {
+    chartHoverIndex = -1;
+    hoverDot.setAttribute('opacity', '0');
+    tip.classList.remove('show');
+  });
+}
+
+function smoothPath(pts) {
+  if (!pts.length) return '';
+  if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
+  let d = `M ${pts[0].x} ${pts[0].y}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[i + 2] || p2;
+    const t = 0.16;
+    const c1x = p1.x + (p2.x - p0.x) * t;
+    const c1y = p1.y + (p2.y - p0.y) * t;
+    const c2x = p2.x - (p3.x - p1.x) * t;
+    const c2y = p2.y - (p3.y - p1.y) * t;
+    d += ` C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+/* ---------------------------- 横向拖动 ---------------------------- */
+
+function enableDragPan(el) {
+  if (!el) return;
+  let down = false;
+  let moved = false;
+  let startX = 0;
+  let startLeft = 0;
+
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    down = true;
+    moved = false;
+    startX = e.clientX;
+    startLeft = el.scrollLeft;
+  });
+
+  el.addEventListener('pointermove', (e) => {
+    if (!down) return;
+    const dx = e.clientX - startX;
+    if (!moved && Math.abs(dx) < 4) return; // 4px 内当作点击，避免误触发拖动
+    moved = true;
+    el.classList.add('dragging');
+    el.scrollLeft = startLeft - dx;
+  });
+
+  const end = () => {
+    down = false;
+    moved = false;
+    el.classList.remove('dragging');
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('pointerleave', end);
+}
+
+/* ---------------------------- 渲染：7 天 ---------------------------- */
+
+const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+function renderDays() {
+  const box = $('days');
+  const list = state.weather && state.weather.daily ? state.weather.daily.slice(0, 7) : [];
+  // 彩云免费版只给 3 天，标题跟着实际天数走，别写着 7 天却只有 3 行
+  const title = $('daysTitle');
+  if (title) title.textContent = `${list.length || 7} 天预报`;
+  if (!list.length) {
+    box.innerHTML = '<div style="color:rgba(234,241,251,.35);font-size:12px;padding:10px 6px">暂无预报数据</div>';
+    return;
+  }
+  const minAll = Math.min(...list.map((d) => d.min));
+  const maxAll = Math.max(...list.map((d) => d.max));
+  const span = Math.max(1, maxAll - minAll);
+
+  box.innerHTML = list
+    .map((d, i) => {
+      const date = new Date(d.date);
+      const name = i === 0 ? '今天' : i === 1 ? '明天' : WEEK[date.getDay()];
+      const left = ((d.min - minAll) / span) * 100;
+      const width = Math.max(8, ((d.max - d.min) / span) * 100);
+      return `<div class="day-row ${i === 0 ? 'today' : ''}">
+        <div class="day-name">${name}</div>
+        <div class="day-ic">${WeatherIcons.build(d.code, { size: 26 })}</div>
+        <div class="day-bar"><div class="day-fill" style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%"></div></div>
+        <div class="day-temps"><span class="hi">${fmtTemp(d.max)}</span> <span class="lo">/ ${fmtTemp(d.min)}</span></div>
+      </div>`;
+    })
+    .join('');
+}
+
+/* ---------------------------- 渲染：降水 ---------------------------- */
+
+const rainColor = (v) => (v >= 16 ? '#a855f7' : v >= 8 ? '#7c5cff' : v >= 2.5 ? '#4a8cff' : '#6fb8ff');
+
+function hourLabel(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '--';
+  return `${String(d.getHours()).padStart(2, '0')}时`;
+}
+
+function renderPrecip() {
+  const w = state.weather;
+  const bars = $('precipBars');
+  const axis = $('precipAxis');
+  const list = w && w.hourly ? w.hourly.slice(0, 24) : [];
+
+  const pan = $('precipPan');
+  const inner = $('precipInner');
+
+  if (!list.length) {
+    inner.style.width = '100%';
+    bars.innerHTML = '<div class="pf-empty" style="color:rgba(234,241,251,.35);font-size:11.5px;margin:auto">暂无降水数据</div>';
+    axis.innerHTML = '';
+    $('precipTotal').textContent = '—';
+    $('precipDesc').textContent = '—';
+    $('precipPeak').textContent = '—';
+    return;
+  }
+
+  const values = list.map((h) => Math.max(0, Number(h.precip) || 0));
+  const maxVal = Math.max(...values);
+  const ref = Math.max(maxVal, 2);
+  const total = values.reduce((a, b) => a + b, 0);
+  const isDry = total <= 0.05;
+
+  // 有降水时按时宽铺开（可左右拖动）；无降水时铺满容器，让空状态提示居中
+  inner.style.width = isDry ? '100%' : `${Math.max(pan.clientWidth, list.length * 34)}px`;
+
+  bars.classList.toggle('dry', isDry);
+  bars.innerHTML =
+    list
+      .map((h, i) => {
+        const v = values[i];
+        const pct = v <= 0 ? 0 : Math.max(8, (v / ref) * 100);
+        const style = v <= 0 ? '' : `height:${pct.toFixed(1)}%;background:linear-gradient(180deg, ${rainColor(v)}, ${rainColor(v)}bb)`;
+        return `<div class="pbar ${v > 0 ? 'wet' : ''}" title="${hourLabel(h.time)} · ${v > 0 ? v.toFixed(1) + ' mm/h' : '无降水'}"><i style="${style}"></i></div>`;
+      })
+      .join('') +
+    (isDry
+      ? `<div class="pf-hint">
+           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 8.5h13.5a3.2 3.2 0 1 0-3.2-3.2"/><path d="M3 13.5h16"/><path d="M3 18.5h10"/></svg>
+           未来 24 小时无降水
+         </div>`
+      : '');
+
+  axis.innerHTML = list
+    .map((h, i) => `<span class="${i === 0 ? 'now' : ''}">${i % 3 === 0 ? (i === 0 ? '现在' : hourLabel(h.time)) : ''}</span>`)
+    .join('');
+
+  $('precipTotal').textContent = isDry ? '无降水' : `累计 ${total.toFixed(1)} mm`;
+
+  let peakIdx = 0;
+  values.forEach((v, i) => {
+    if (v > values[peakIdx]) peakIdx = i;
+  });
+  $('precipPeak').textContent = maxVal > 0.05 ? `峰值 ${maxVal.toFixed(1)} mm/h · ${hourLabel(list[peakIdx].time)}` : '';
+
+  // 底部一句说明：优先用彩云的小时级描述/关键提示，避免与顶部「未来两小时」重复
+  let desc = '';
+  if (isDry) desc = w.keypoint && w.keypoint !== '暂无降水' ? w.keypoint : '全天无降水，出门不必带伞';
+  else if (w.hourlyDescription) desc = w.hourlyDescription.replace(/^未来24小时/, '未来 24 小时');
+  else if (w.keypoint) desc = w.keypoint;
+  else desc = `未来 24 小时有降水，最大 ${maxVal.toFixed(1)} mm/h`;
+  $('precipDesc').textContent = desc;
+  $('precipDesc').title = desc;
+}
+
+function renderRainRibbon() {
+  const w = state.weather;
+  const box = $('rainRibbon');
+  const text = $('rainText');
+  if (!w || !w.current) {
+    box.classList.remove('dry');
+    text.textContent = '正在获取降水信息…';
+    return;
+  }
+
+  let msg = '';
+  let wet = false;
+
+  if (w.minutely && w.minutely.description) {
+    msg = w.minutely.description;
+    wet = w.minutely.series && w.minutely.series.some((v) => Number(v) > 0.03);
+  } else {
+    const next2 = (w.hourly || []).slice(0, 2).map((h) => Number(h.precip) || 0);
+    const m = Math.max(...next2, 0);
+    if (m > 0.05) {
+      msg = `未来两小时有降水，强度约 ${m.toFixed(1)} mm/h`;
+      wet = true;
+    } else {
+      msg = w.keypoint || '未来两小时无明显降水';
+    }
+  }
+
+  box.classList.toggle('dry', !wet);
+  text.textContent = msg;
+  text.title = msg;
+}
+
+/* ---------------------------- 渲染：状态栏 ---------------------------- */
+
+function renderStatus() {
+  const w = state.weather;
+  const parts = [];
+  if (w) {
+    parts.push(`更新于 ${fmtTime(w.updatedAt)}`);
+    if (w.providerName) parts.push(w.providerName);
+    if (w.location && w.location.name) parts.push(w.location.name);
+  } else {
+    parts.push(state.loading ? '正在获取天气…' : '暂无数据');
+  }
+  $('statusText').textContent = parts.join(' · ');
+
+  const err = $('errText');
+  if (state.error) {
+    err.textContent = `⚠ ${state.error.message}`;
+    err.title = state.error.message;
+  } else {
+    err.textContent = '';
+    err.title = '';
+  }
+}
+
+function renderAll() {
+  renderHeader();
+  renderHero();
+  renderStats();
+  renderChart();
+  renderPrecip();
+  renderDays();
+  renderRainRibbon();
+  renderStatus();
+}
+
+/* ---------------------------- 设置面板 ---------------------------- */
+
+function openDrawer(section) {
+  $('drawer').classList.add('open');
+  $('scrim').classList.add('open');
+  if (section) {
+    const el = $(section);
+    if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+}
+
+function closeDrawer() {
+  $('drawer').classList.remove('open');
+  $('scrim').classList.remove('open');
+}
+
+function setSeg(id, value) {
+  $(id)
+    .querySelectorAll('button')
+    .forEach((b) => b.classList.toggle('active', b.dataset.v === value));
+}
+
+function setSwitch(id, on) {
+  $(id).classList.toggle('on', !!on);
+}
+
+function syncSettings() {
+  const cfg = state.config;
+  if (!cfg) return;
+  setSeg('segUnits', cfg.units || 'c');
+  setSeg('segTray', cfg.tray.mode || 'both');
+  setSeg('segTheme', cfg.tray.iconTheme || 'auto');
+  setSwitch('swHover', cfg.tray.hoverPanel !== false);
+  setSwitch('swLogin', !!cfg.launchAtLogin);
+  setSeg('segRefresh', String(cfg.refreshMinutes || 15));
+  $('verText').textContent = `v${state.version || '1.0.0'}`;
+  renderSources();
+}
+
+function renderSources() {
+  const cfg = state.config;
+  if (!cfg) return;
+  const list = cfg.sources || [];
+  $('srcList').innerHTML = list
+    .map((s) => {
+      const typeName = s.type === 'openmeteo' ? 'Open-Meteo · 免密钥' : s.type === 'custom' ? '彩云兼容源' : '彩云天气';
+      const detail = s.type === 'openmeteo' ? typeName : `${typeName} · ${s.token ? 'Token 已配置' : '未配置 Token'}`;
+      return `<div class="src-item ${s.id === cfg.activeSourceId ? 'active' : ''}" data-id="${s.id}">
+        <span class="src-radio"></span>
+        <div class="src-meta">
+          <div class="src-title">${escapeHtml(s.name)}</div>
+          <div class="src-sub">${escapeHtml(detail)}</div>
+        </div>
+        ${list.length > 1 ? `<button class="icon-btn src-del" data-del="${s.id}" title="删除">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>
+        </button>` : ''}
+      </div>`;
+    })
+    .join('');
+
+  $('srcList').querySelectorAll('.src-item').forEach((el) => {
+    el.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-del]')) return;
+      const id = el.dataset.id;
+      if (id === state.config.activeSourceId) return;
+      state.config = await cw.activateSource(id);
+      syncSettings();
+      toast('已切换数据源');
+    });
+  });
+
+  $('srcList').querySelectorAll('[data-del]').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const res = await cw.removeSource(btn.dataset.del);
+      if (res && res.error) return toast(res.error);
+      state.config = res.config;
+      syncSettings();
+      toast('已删除数据源');
+    });
+  });
+}
+
+function escapeHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// 服务地址留空 = 官方彩云接口；填了 = 自建/代理（彩云兼容）
+function currentSrcType() {
+  return $('baseField').hidden ? 'caiyun' : 'custom';
+}
+
+async function saveSource() {
+  const baseUrl = $('baseField').hidden ? '' : $('srcBase').value.trim();
+  const type = baseUrl ? 'custom' : 'caiyun';
+  const name = $('srcName').value.trim() || (type === 'custom' ? '自建彩云源' : '彩云天气');
+  const token = $('srcToken').value.trim();
+
+  if (!token) return toast('请填写 API Token');
+
+  try {
+    state.config = await cw.addSource({ type, name, token, baseUrl });
+  } catch (e) {
+    return toast('保存失败：' + (e.message || '未知错误'));
+  }
+  if (!(state.config.sources || []).some((s) => s.id === state.config.activeSourceId)) {
+    return toast('保存失败，请稍后重试');
+  }
+  syncSettings();
+  $('srcName').value = '';
+  $('srcToken').value = '';
+  $('testResult').textContent = '';
+  $('testResult').className = 'test-result';
+  toast('数据源已保存并启用');
+}
+
+/* ---------------------------- 搜索弹层 ---------------------------- */
+
+function openSearch() {
+  $('searchPop').classList.add('open');
+  const inp = $('cityInput');
+  inp.focus();
+  inp.select();
+}
+
+function closeSearch() {
+  $('searchPop').classList.remove('open');
+}
+
+function toggleSearch() {
+  if ($('searchPop').classList.contains('open')) closeSearch();
+  else openSearch();
+}
+
+/* ---------------------------- 城市搜索 ---------------------------- */
+
+let cityTimer = null;
+
+async function doSearch(q) {
+  const box = $('cityResults');
+  if (!q.trim()) {
+    box.innerHTML = '';
+    return;
+  }
+  box.innerHTML = '<div style="font-size:11px;color:rgba(234,241,251,.35);padding:6px 10px">搜索中…</div>';
+  try {
+    const list = await cw.searchCity(q);
+    if (!list.length) {
+      box.innerHTML = '<div style="font-size:11px;color:rgba(234,241,251,.35);padding:6px 10px">没有找到匹配的城市</div>';
+      return;
+    }
+    box.innerHTML = list
+      .map(
+        (c, i) => `<div class="city-item" data-i="${i}">
+          <span>${escapeHtml(c.name)}</span>
+          <span class="c-admin">${escapeHtml(c.admin || '')}</span>
+        </div>`,
+      )
+      .join('');
+    box.querySelectorAll('.city-item').forEach((el) => {
+      el.addEventListener('click', async () => {
+        const c = list[Number(el.dataset.i)];
+        await cw.patch({ location: { name: c.name, lat: c.lat, lon: c.lon, admin: c.admin || '' } });
+        box.innerHTML = '';
+        $('cityInput').value = '';
+        closeSearch();
+        toast(`已切换到 ${c.name}`);
+      });
+    });
+  } catch (e) {
+    box.innerHTML = '<div style="font-size:11px;color:#ff9d9d;padding:6px 10px">搜索失败，请检查网络</div>';
+  }
+}
+
+/* ---------------------------- 事件绑定 ---------------------------- */
+
+function bindEvents() {
+  $('btnMin').addEventListener('click', () => cw.minimizeWindow());
+  $('btnClose').addEventListener('click', () => cw.hideWindow());
+  $('btnRefresh').addEventListener('click', () => cw.refresh());
+  $('btnSettings').addEventListener('click', () => openDrawer());
+  $('btnSearch').addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleSearch();
+  });
+
+  // 点面板空白处收起搜索弹层
+  document.addEventListener('click', (e) => {
+    if (!$('searchPop').classList.contains('open')) return;
+    if (e.target.closest('#searchPop') || e.target.closest('#btnSearch')) return;
+    closeSearch();
+  });
+  $('btnDrawerClose').addEventListener('click', closeDrawer);
+  $('scrim').addEventListener('click', closeDrawer);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { closeSearch(); closeDrawer(); }
+    if (e.key === 'F5' || (e.ctrlKey && e.key.toLowerCase() === 'r')) {
+      e.preventDefault();
+      cw.refresh();
+    }
+  });
+
+  // 分段控件
+  const segHandler = (id, apply) => {
+    $(id).querySelectorAll('button').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        state.config = await cw.patch(apply(btn.dataset.v));
+        syncSettings();
+      });
+    });
+  };
+  segHandler('segUnits', (v) => ({ units: v }));
+  segHandler('segTray', (v) => ({ tray: { mode: v } }));
+  segHandler('segTheme', (v) => ({ tray: { iconTheme: v } }));
+
+  $('swHover').addEventListener('click', async () => {
+    const next = !$('swHover').classList.contains('on');
+    state.config = await cw.patch({ tray: { hoverPanel: next } });
+    syncSettings();
+  });
+
+  $('swLogin').addEventListener('click', async () => {
+    const next = !$('swLogin').classList.contains('on');
+    state.config = await cw.patch({ launchAtLogin: next });
+    syncSettings();
+  });
+
+  segHandler('segRefresh', (v) => ({ refreshMinutes: Number(v) }));
+  $('segRefresh').addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (btn) toast(`刷新间隔已设为 ${btn.dataset.v} 分钟`);
+  });
+
+  $('btnToggleBase').addEventListener('click', () => {
+    const field = $('baseField');
+    field.hidden = !field.hidden;
+    if (!field.hidden && !$('srcBase').value) {
+      $('srcBase').value = 'https://api.caiyunapp.com';
+      $('srcBase').focus();
+    }
+    $('btnToggleBase').textContent = field.hidden ? '使用自建 / 代理服务地址' : '使用官方彩云地址';
+  });
+
+  $('btnSaveSrc').addEventListener('click', saveSource);
+
+  $('btnTestSrc').addEventListener('click', async () => {
+    const out = $('testResult');
+    out.className = 'test-result';
+    out.textContent = '正在测试…';
+    const baseUrl = $('baseField').hidden ? '' : $('srcBase').value.trim();
+    const res = await cw.testSource({
+      type: baseUrl ? 'custom' : 'caiyun',
+      token: $('srcToken').value.trim(),
+      baseUrl,
+    });
+    out.className = `test-result ${res.ok ? 'ok' : 'bad'}`;
+    out.textContent = res.message;
+  });
+
+  $('cityInput').addEventListener('input', (e) => {
+    clearTimeout(cityTimer);
+    const q = e.target.value;
+    cityTimer = setTimeout(() => doSearch(q), 380);
+  });
+
+  $('btnLocate').addEventListener('click', async () => {
+    const btn = $('btnLocate');
+    btn.textContent = '定位中…';
+    try {
+      const loc = await cw.locate();
+      if (!loc) throw new Error('定位失败');
+      await cw.patch({ location: loc });
+      closeSearch();
+      toast(`已定位到 ${loc.name}`);
+    } catch (e) {
+      toast('IP 定位失败，请手动搜索城市');
+    } finally {
+      btn.textContent = 'IP 定位';
+    }
+  });
+
+  document.querySelectorAll('[data-ext]').forEach((a) => {
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      cw.openExternal(a.href);
+    });
+  });
+}
+
+/* ---------------------------- 启动 ---------------------------- */
+
+async function boot() {
+  const st = await cw.getState();
+  state.config = st.config;
+  state.weather = st.weather;
+  state.error = st.error;
+  state.version = st.version;
+
+  bindEvents();
+  enableDragPan($('chartPan'));
+  enableDragPan($('precipPan'));
+  syncSettings();
+  renderAll();
+
+  cw.on('weather:updated', (w) => {
+    state.weather = w;
+    state.error = null;
+    renderAll();
+  });
+  cw.on('weather:error', (err) => {
+    state.error = err;
+    renderStatus();
+    if (!state.weather) renderHero();
+  });
+  cw.on('weather:loading', (loading) => {
+    state.loading = loading;
+    $('btnRefresh').classList.toggle('spinning', !!loading);
+  });
+  cw.on('config:updated', (cfg) => {
+    state.config = cfg;
+    syncSettings();
+    renderAll();
+  });
+  cw.on('ui:open-settings', () => openDrawer());
+
+  window.addEventListener('resize', () => {
+    renderChart();
+    renderPrecip();
+  });
+
+  if (new URLSearchParams(location.search).get('settings') === '1') {
+    openDrawer();
+  }
+
+  cw.uiReady();
+}
+
+boot();

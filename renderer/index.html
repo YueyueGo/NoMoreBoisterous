@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'" />
+<title>今天能不能不下雨</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="shell" id="shell" data-cond="cloudy">
+    <div class="ambient">
+      <div class="orb orb-a"></div>
+      <div class="orb orb-b"></div>
+      <div class="orb orb-c"></div>
+      <div class="grain"></div>
+    </div>
+
+    <header class="topbar">
+      <div class="brand">
+        <span class="pin">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/>
+          </svg>
+        </span>
+        <span class="loc-name" id="locName">正在定位…</span>
+        <span class="loc-sub" id="locSub">—</span>
+      </div>
+      <div class="actions">
+        <button class="icon-btn" id="btnSearch" title="切换城市">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+        </button>
+        <button class="icon-btn" id="btnRefresh" title="立即刷新">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6.4"/><path d="M20 5v6h-6"/></svg>
+        </button>
+        <button class="icon-btn" id="btnSettings" title="设置">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.11A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.11A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.11a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.56 1H21a2 2 0 1 1 0 4h-.11a1.7 1.7 0 0 0-1.49 1z"/></svg>
+        </button>
+        <span class="vdiv"></span>
+        <button class="icon-btn win" id="btnMin" title="最小化">
+          <svg width="12" height="12" viewBox="0 0 12 12"><rect x="1" y="5.4" width="10" height="1.2" rx="0.6" fill="currentColor"/></svg>
+        </button>
+        <button class="icon-btn win close" id="btnClose" title="最小化到托盘">
+          <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="search-pop" id="searchPop">
+      <div class="sp-row">
+        <svg class="sp-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+        <input id="cityInput" placeholder="搜索城市，或输入 纬度,经度" autocomplete="off" />
+        <button class="sp-locate" id="btnLocate" title="用当前网络位置">IP 定位</button>
+      </div>
+      <div class="sp-results" id="cityResults"></div>
+    </div>
+
+    <main class="grid">
+      <section class="col left">
+        <div class="card hero">
+          <div class="hero-glow"></div>
+          <div class="hero-top">
+            <div class="hero-meta">
+              <div class="hero-cond" id="condText">—</div>
+              <div class="hero-feels" id="feelsText">体感 —</div>
+            </div>
+            <div class="hero-icon" id="heroIcon"></div>
+          </div>
+          <div class="hero-temp"><span id="tempVal">--</span><span class="deg">°</span></div>
+          <div class="hero-range" id="rangeText">最高 —° · 最低 —°</div>
+          <div class="rain-ribbon" id="rainRibbon">
+            <span class="rr-ic">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                <path d="M12 3.5s6 6.4 6 10.5a6 6 0 0 1-12 0c0-4.1 6-10.5 6-10.5z"/>
+              </svg>
+            </span>
+            <span class="rr-text" id="rainText">正在获取降水信息…</span>
+          </div>
+          <div class="chips" id="chips"></div>
+        </div>
+
+        <div class="card stats" id="stats">
+          <div class="stat"><span class="stat-label">湿度</span><span class="stat-val" id="stHum">—</span><span class="stat-sub" id="stHumSub">—</span></div>
+          <div class="stat"><span class="stat-label">风</span><span class="stat-val" id="stWind">—</span><span class="stat-sub" id="stWindSub">—</span></div>
+          <div class="stat"><span class="stat-label">气压</span><span class="stat-val" id="stPres">—</span><span class="stat-sub">hPa</span></div>
+          <div class="stat"><span class="stat-label">能见度</span><span class="stat-val" id="stVis">—</span><span class="stat-sub">km</span></div>
+          <div class="stat"><span class="stat-label">紫外线</span><span class="stat-val" id="stUv">—</span><span class="stat-sub" id="stUvSub">—</span></div>
+          <div class="stat"><span class="stat-label">云量</span><span class="stat-val" id="stCloud">—</span><span class="stat-sub">%</span></div>
+        </div>
+      </section>
+
+      <section class="col right">
+        <div class="card hourly">
+          <div class="card-head">
+            <h2>温度 · 未来 24 小时</h2>
+            <span class="src" id="chartUnit">℃</span>
+          </div>
+          <div class="chart-wrap" id="chartWrap">
+            <div class="chart-pan" id="chartPan">
+              <svg id="chart" preserveAspectRatio="none"></svg>
+            </div>
+            <div class="chart-tip" id="chartTip"></div>
+          </div>
+        </div>
+
+        <div class="card precip">
+          <div class="card-head">
+            <h2>降水 · 未来 24 小时</h2>
+            <span class="src" id="precipTotal">—</span>
+          </div>
+          <div class="precip-pan" id="precipPan">
+            <div class="precip-inner" id="precipInner">
+              <div class="precip-bars" id="precipBars"></div>
+              <div class="precip-axis" id="precipAxis"></div>
+            </div>
+          </div>
+          <div class="precip-foot">
+            <span class="pf-desc" id="precipDesc">—</span>
+            <span class="pf-peak" id="precipPeak">—</span>
+          </div>
+        </div>
+
+        <div class="card daily">
+          <div class="card-head">
+            <h2 id="daysTitle">7 天预报</h2>
+            <span class="src" id="srcName">—</span>
+          </div>
+          <div class="days" id="days"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="statusbar">
+      <span id="statusText">正在获取数据…</span>
+      <span class="err" id="errText"></span>
+    </footer>
+  </div>
+
+  <div class="scrim" id="scrim"></div>
+
+  <aside class="drawer" id="drawer">
+    <div class="drawer-head">
+      <h2>设置</h2>
+      <button class="icon-btn" id="btnDrawerClose" title="关闭">
+        <svg width="14" height="14" viewBox="0 0 14 14"><path d="M2.5 2.5l9 9M11.5 2.5l-9 9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="drawer-body">
+      <section class="set-sec">
+        <h3>数据源</h3>
+        <p class="set-desc">默认使用彩云天气，填入开放平台 Token 即可；也保留了免密钥的 Open-Meteo 作为备用。</p>
+        <div class="src-list" id="srcList"></div>
+        <div class="src-form">
+          <div class="field"><label for="srcName">名称</label><input id="srcName" placeholder="例如：我的彩云" /></div>
+          <div class="field"><label for="srcToken">API Token</label><input id="srcToken" placeholder="彩云开放平台 Token" /></div>
+          <div class="field" id="baseField" hidden><label for="srcBase">服务地址</label><input id="srcBase" placeholder="https://api.caiyunapp.com" /></div>
+          <button class="link-btn" id="btnToggleBase">使用自建 / 代理服务地址</button>
+          <div class="row-btns">
+            <button class="btn ghost" id="btnTestSrc">测试连接</button>
+            <button class="btn primary" id="btnSaveSrc">保存并启用</button>
+          </div>
+          <p class="test-result" id="testResult"></p>
+          <p class="set-desc small">Token 可在 <a href="https://platform.caiyunapp.com/" data-ext="1">platform.caiyunapp.com</a> 免费申请，免费版每月有一定调用额度。</p>
+        </div>
+      </section>
+
+      <section class="set-sec">
+        <h3>显示</h3>
+        <div class="field"><label>温度单位</label><div class="seg" id="segUnits"><button data-v="c">℃ 摄氏</button><button data-v="f">℉ 华氏</button></div></div>
+        <div class="field"><label>托盘图标</label><div class="seg" id="segTray"><button data-v="icon">仅图标</button><button data-v="both">图标+温度</button><button data-v="temp">仅温度</button></div>
+          <p class="field-hint">任务栏图标只有 16–20px，「图标+温度」在这个尺寸下会自动简化为温度数字，并用颜色区分晴雨。</p>
+        </div>
+        <div class="field"><label>图标配色</label><div class="seg" id="segTheme"><button data-v="auto">跟随系统</button><button data-v="white">白色</button><button data-v="dark">深色</button><button data-v="color">彩色</button></div></div>
+        <div class="switch-row">
+          <div><label>悬停显示详情卡片</label><span class="hint">鼠标移到托盘图标上弹出</span></div>
+          <button class="switch" id="swHover" aria-label="悬停显示详情"></button>
+        </div>
+      </section>
+
+      <section class="set-sec">
+        <h3>通用</h3>
+        <div class="field"><label>刷新间隔</label>
+          <div class="seg" id="segRefresh"><button data-v="5">5 分钟</button><button data-v="10">10 分钟</button><button data-v="15">15 分钟</button><button data-v="30">30 分钟</button><button data-v="60">60 分钟</button></div>
+        </div>
+        <div class="switch-row">
+          <div><label>开机自启动</label><span class="hint">登录 Windows 后自动在托盘运行</span></div>
+          <button class="switch" id="swLogin" aria-label="开机自启动"></button>
+        </div>
+      </section>
+
+      <section class="set-sec about">
+        <h3>关于</h3>
+        <p class="set-desc">今天能不能不下雨 <span id="verText">v1.2.1</span> · 常驻系统托盘，双击图标打开面板，右键查看更多操作。天气数据仅供参考。</p>
+      </section>
+    </div>
+  </aside>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="icons.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

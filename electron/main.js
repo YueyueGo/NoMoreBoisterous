@@ -1,0 +1,637 @@
+'use strict';
+const {
+  app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, nativeTheme, screen, shell, dialog,
+} = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+const { Store } = require('./store');
+const { renderTrayIcon } = require('./lib/tray-icon');
+const { fetchWeather, searchCities, detectLocationByIP } = require('./providers');
+
+const APP_NAME = '今天能不能不下雨';
+
+// 部分虚拟化/远程桌面环境缺少可用 GPU，允许显式关闭硬件加速
+if (process.argv.includes('--disable-gpu')) {
+  app.disableHardwareAcceleration();
+  app.commandLine.appendSwitch('disable-gpu');
+}
+const ROOT = path.join(__dirname, '..');
+
+// 应用改名后仍沿用原配置目录（%APPDATA%/clearwin-weather），避免用户设置与 Token 丢失
+try {
+  app.setPath('userData', path.join(app.getPath('appData'), 'clearwin-weather'));
+} catch (e) {
+  console.error('设置配置目录失败', e);
+}
+
+const shotArg = process.argv.find((a) => a.startsWith('--screenshot'));
+const SHOT_MODE = !!shotArg;
+const SHOT_PATH = shotArg && shotArg.includes('=') ? shotArg.split('=')[1] : path.join(ROOT, 'build', 'shot.png');
+const SHOT_SETTINGS = process.argv.includes('--shot-settings');
+const SHOT_SEARCH = process.argv.includes('--shot-search');
+const SHOT_SCROLL = process.argv.includes('--shot-scroll');
+const SHOT_EVAL = (process.argv.find((a) => a.startsWith('--eval=')) || '').slice(7);
+const HIDDEN_START = process.argv.includes('--hidden');
+// 开发用：--mock=path 用本地 JSON 夹具代替真实请求，便于离线校验界面
+const MOCK_ARG = process.argv.find((a) => a.startsWith('--mock='));
+const MOCK_PATH = MOCK_ARG ? MOCK_ARG.split('=')[1] : '';
+
+let store;
+let tray = null;
+let panel = null;
+let hoverWin = null;
+let trayMenu = null;
+let quitting = false;
+let refreshing = false;
+let refreshQueued = false;
+let refreshSeq = 0;
+let refreshTimer = null;
+let lastWeather = null;
+let lastError = null;
+let trayIconKey = '';
+let trayImage = null;
+let hoverHideTimer = null;
+let hoverShowTimer = null;
+let hoverPending = null;
+let appIcon = null;
+
+/* ------------------------------ 工具 ------------------------------ */
+
+const toDisplayTemp = (c, units) => {
+  if (c === null || c === undefined || Number.isNaN(Number(c))) return null;
+  return units === 'f' ? Math.round((Number(c) * 9) / 5 + 32) : Math.round(Number(c));
+};
+
+function broadcast(channel, payload) {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) w.webContents.send(channel, payload);
+  }
+}
+
+function traySnapshot() {
+  const cfg = store.config;
+  const cur = lastWeather ? lastWeather.current : null;
+  return {
+    code: cur ? cur.code : 'CLOUDY',
+    isDay: cur ? cur.isDay : true,
+    temp: cur ? toDisplayTemp(cur.temp, cfg.units) : null,
+    mode: cfg.tray.mode,
+    iconTheme: cfg.tray.iconTheme,
+    taskbarDark: nativeTheme.shouldUseDarkColors,
+  };
+}
+
+// 尺寸离散渲染 + 多倍率表示：让 Windows 取 16px 原始位图，避免 32→16 缩放糊掉
+function buildTrayImage() {
+  const opts = traySnapshot();
+  const key = JSON.stringify(opts) + (lastError ? '|err' : '');
+  if (key === trayIconKey && trayImage) return trayImage;
+  trayIconKey = key;
+  try {
+    const img = nativeImage.createFromBuffer(renderTrayIcon({ ...opts, size: 16 }));
+    // 覆盖 Windows 常见缩放比例（125% / 150% / 200%），避免系统把 32px 压到 16px 变糊
+    img.addRepresentation({ scaleFactor: 1.25, width: 20, height: 20, buffer: renderTrayIcon({ ...opts, size: 20 }) });
+    img.addRepresentation({ scaleFactor: 1.5, width: 24, height: 24, buffer: renderTrayIcon({ ...opts, size: 24 }) });
+    img.addRepresentation({ scaleFactor: 2, width: 32, height: 32, buffer: renderTrayIcon({ ...opts, size: 32 }) });
+    trayImage = img;
+    return trayImage;
+  } catch (e) {
+    console.error('生成托盘图标失败', e);
+    return appIcon || nativeImage.createEmpty();
+  }
+}
+
+function tooltipText() {
+  const cfg = store.config;
+  const unit = cfg.units === 'f' ? '℉' : '℃';
+  if (!lastWeather) {
+    return lastError ? `${APP_NAME}\n数据获取失败：${lastError.message}` : `${APP_NAME}\n正在获取天气…`;
+  }
+  const w = lastWeather;
+  const c = w.current;
+  const name = w.location && w.location.name ? w.location.name : cfg.location.name;
+  const t = toDisplayTemp(c.temp, cfg.units);
+  const feels = toDisplayTemp(c.feelsLike, cfg.units);
+  const d0 = w.daily && w.daily[0];
+  const time = new Date(w.updatedAt);
+  const hhmm = `${String(time.getHours()).padStart(2, '0')}:${String(time.getMinutes()).padStart(2, '0')}`;
+  const lines = [
+    `${name}  ${c.text}  ${t}${unit}`,
+    `体感 ${feels}${unit} · 湿度 ${c.humidity != null ? c.humidity + '%' : '—'}`,
+    `${c.windText || '风'} ${c.windSpeed != null ? c.windSpeed + ' km/h' : '—'} · AQI ${c.aqi != null ? c.aqi : '—'} ${c.aqiText || ''}`,
+  ];
+  if (d0) lines.push(`最高 ${toDisplayTemp(d0.max, cfg.units)}${unit} / 最低 ${toDisplayTemp(d0.min, cfg.units)}${unit}`);
+  lines.push(`${lastError ? '⚠ 更新失败 · ' : ''}更新于 ${hhmm} · ${w.providerName || ''}`);
+  return lines.join('\n');
+}
+
+function refreshTray() {
+  if (!tray) return;
+  try {
+    tray.setImage(buildTrayImage());
+  } catch (e) {
+    console.error(e);
+  }
+  // 开启悬停卡片时关掉系统原生 tooltip，否则两个浮层会叠在一起
+  const hoverOn = store.config.tray.hoverPanel !== false;
+  tray.setToolTip(hoverOn ? '' : tooltipText());
+}
+
+/* ------------------------------ 数据刷新 ------------------------------ */
+
+function scheduleNext() {
+  clearTimeout(refreshTimer);
+  const mins = Math.max(1, Number(store.config.refreshMinutes) || 15);
+  refreshTimer = setTimeout(() => refresh(), mins * 60 * 1000);
+}
+
+async function refresh() {
+  if (refreshing) {
+    // 正在刷新时又要求刷新（比如刚切换了数据源）：排队，等本轮结束后补一次
+    refreshQueued = true;
+    return { ok: true, queued: true };
+  }
+  refreshing = true;
+  const seq = ++refreshSeq;
+  broadcast('weather:loading', true);
+  try {
+    const source = store.activeSource();
+    const weather = MOCK_PATH
+      ? JSON.parse(fs.readFileSync(path.resolve(ROOT, MOCK_PATH), 'utf8'))
+      : await fetchWeather(source, store.config.location);
+    if (seq !== refreshSeq) return { ok: true, stale: true };
+    lastWeather = weather;
+    lastError = null;
+    store.saveWeather(weather);
+    refreshTray();
+    broadcast('weather:updated', weather);
+    return { ok: true, weather };
+  } catch (err) {
+    if (seq !== refreshSeq) return { ok: false, stale: true };
+    lastError = { message: err.message || '获取失败', code: err.code || 'ERROR' };
+    refreshTray();
+    broadcast('weather:error', lastError);
+    return { ok: false, error: lastError };
+  } finally {
+    refreshing = false;
+    broadcast('weather:loading', false);
+    scheduleNext();
+    if (refreshQueued) {
+      refreshQueued = false;
+      setTimeout(() => refresh(), 120);
+    }
+  }
+}
+
+/* ------------------------------ 窗口 ------------------------------ */
+
+function createPanel() {
+  panel = new BrowserWindow({
+    width: 1020,
+    height: 780,
+    minWidth: 900,
+    minHeight: 660,
+    show: false,
+    frame: false,
+    transparent: false,
+    resizable: false,
+    center: true,
+    maximizable: false,
+    fullscreenable: false,
+    backgroundColor: '#0A1120',
+    roundedCorners: true,
+    hasShadow: true,
+    skipTaskbar: false,
+    title: APP_NAME,
+    icon: appIcon,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false,
+    },
+  });
+
+  panel.setMenu(null);
+  panel.loadFile(path.join(ROOT, 'renderer', 'index.html'), SHOT_SETTINGS ? { query: { settings: '1' } } : undefined);
+
+  panel.on('close', (e) => {
+    if (!quitting) {
+      e.preventDefault();
+      panel.hide();
+    }
+  });
+
+  panel.on('blur', () => {
+    // 失焦不自动隐藏，保持桌面常驻查看
+  });
+
+  panel.once('ready-to-show', () => {
+    if (SHOT_MODE) {
+      panel.show();
+      return;
+    }
+    if (!HIDDEN_START) {
+      panel.show();
+      panel.focus();
+    }
+  });
+
+  if (process.argv.includes('--dev')) panel.webContents.openDevTools({ mode: 'detach' });
+}
+
+function showPanel() {
+  if (!panel || panel.isDestroyed()) createPanel();
+  if (panel.isMinimized()) panel.restore();
+  panel.show();
+  panel.focus();
+  if (panel.webContents) panel.webContents.send('panel:shown');
+}
+
+function togglePanel() {
+  if (panel && panel.isVisible() && panel.isFocused()) panel.hide();
+  else showPanel();
+}
+
+function createHoverWindow() {
+  hoverWin = new BrowserWindow({
+    width: 324,
+    height: 232,
+    show: false,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    focusable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    backgroundColor: '#00000000',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+  });
+  hoverWin.setAlwaysOnTop(true, 'screen-saver');
+  hoverWin.loadFile(path.join(ROOT, 'renderer', 'hover.html'));
+  hoverWin.webContents.on('did-finish-load', () => {
+    if (hoverPending) hoverWin.webContents.send('hover:data', hoverPending);
+  });
+  hoverWin.on('closed', () => {
+    hoverWin = null;
+  });
+}
+
+function hoverPosition() {
+  const pt = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(pt);
+  const wa = display.workArea;
+  const w = 324;
+  const h = 232;
+  const gap = 10;
+  const atBottom = pt.y >= wa.y + wa.height - 6;
+  const atTop = pt.y <= wa.y + 6;
+  const atLeft = pt.x <= wa.x + 6;
+  const atRight = pt.x >= wa.x + wa.width - 6;
+
+  let x = Math.min(Math.max(pt.x - w + 60, wa.x + 8), wa.x + wa.width - w - 8);
+  let y = wa.y + wa.height - h - gap;
+
+  if (atTop) {
+    y = wa.y + gap;
+  } else if (atLeft) {
+    x = wa.x + gap;
+    y = Math.min(Math.max(pt.y - h / 2, wa.y + 8), wa.y + wa.height - h - 8);
+  } else if (atRight) {
+    x = wa.x + wa.width - w - gap;
+    y = Math.min(Math.max(pt.y - h / 2, wa.y + 8), wa.y + wa.height - h - 8);
+  } else if (!atBottom && pt.y < wa.y + wa.height / 2) {
+    y = Math.min(pt.y + gap, wa.y + wa.height - h - 8);
+  }
+  return { x: Math.round(x), y: Math.round(y) };
+}
+
+function showHover() {
+  if (!store.config.tray.hoverPanel) return;
+  if (!hoverWin) createHoverWindow();
+  hoverPending = { weather: lastWeather, error: lastError, config: publicConfig() };
+  hoverWin.webContents.send('hover:data', hoverPending);
+  const { x, y } = hoverPosition();
+  hoverWin.setPosition(x, y, false);
+  setTimeout(() => {
+    if (!hoverWin || hoverWin.isDestroyed()) return;
+    hoverWin.showInactive();
+    hoverWin.setAlwaysOnTop(true, 'screen-saver');
+  }, 20);
+}
+
+function hideHover() {
+  if (hoverWin && !hoverWin.isDestroyed() && hoverWin.isVisible()) hoverWin.hide();
+}
+
+/* ------------------------------ 托盘 ------------------------------ */
+
+function buildMenu() {
+  const cfg = store.config;
+  trayMenu = Menu.buildFromTemplate([
+    {
+      label: lastWeather ? `${cfg.location.name} · ${lastWeather.current.text} ${toDisplayTemp(lastWeather.current.temp, cfg.units)}${cfg.units === 'f' ? '℉' : '℃'}` : '正在获取天气…',
+      enabled: false,
+    },
+    { type: 'separator' },
+    { label: '打开天气面板', click: () => showPanel() },
+    { label: '立即刷新', click: () => refresh() },
+    { type: 'separator' },
+    { label: '设置…', click: () => { showPanel(); panel.webContents.send('ui:open-settings'); } },
+    {
+      label: '开机自启动',
+      type: 'checkbox',
+      checked: !!cfg.launchAtLogin,
+      click: (item) => {
+        store.patch({ launchAtLogin: item.checked });
+        applyLoginItem();
+        broadcast('config:updated', publicConfig());
+      },
+    },
+    { type: 'separator' },
+    { label: '退出', click: () => { quitting = true; app.quit(); } },
+  ]);
+}
+
+function createTray() {
+  tray = new Tray(buildTrayImage());
+  tray.setToolTip(store.config.tray.hoverPanel !== false ? '' : tooltipText());
+  buildMenu();
+  tray.on('click', () => togglePanel());
+  tray.on('right-click', () => {
+    buildMenu();
+    tray.popUpContextMenu(trayMenu);
+  });
+  tray.on('mouse-enter', () => {
+    clearTimeout(hoverHideTimer);
+    clearTimeout(hoverShowTimer);
+    hoverShowTimer = setTimeout(showHover, 320);
+  });
+  tray.on('mouse-leave', () => {
+    clearTimeout(hoverShowTimer);
+    clearTimeout(hoverHideTimer);
+    hoverHideTimer = setTimeout(hideHover, 420);
+  });
+  tray.on('double-click', () => showPanel());
+}
+
+// 绿色版（portable）运行时 execPath 指向临时解压目录，退出即删除，
+// 自启动必须指回原始的 portable exe，否则下次开机找到的是不存在的路径
+function launchTarget() {
+  return process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+}
+
+function loginItemState() {
+  try {
+    const s = app.getLoginItemSettings({ path: launchTarget(), args: ['--hidden'] });
+    return !!s.openAtLogin;
+  } catch (e) {
+    return !!store.config.launchAtLogin;
+  }
+}
+
+function applyLoginItem() {
+  if (!app.isPackaged) return false;
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: !!store.config.launchAtLogin,
+      path: launchTarget(),
+      args: ['--hidden'],
+    });
+    return true;
+  } catch (e) {
+    console.error('设置开机自启失败', e);
+    return false;
+  }
+}
+
+/* ------------------------------ 配置 ------------------------------ */
+
+function publicConfig() {
+  return JSON.parse(JSON.stringify(store.config));
+}
+
+function normalizeSources(cfg) {
+  if (!Array.isArray(cfg.sources) || !cfg.sources.length) {
+    cfg.sources = [{ id: 'openmeteo', type: 'openmeteo', name: 'Open-Meteo（免密钥）', token: '', baseUrl: '' }];
+  }
+  return cfg;
+}
+
+/* ------------------------------ IPC ------------------------------ */
+
+function registerIpc() {
+  ipcMain.handle('app:state', () => ({
+    config: normalizeSources(store.config),
+    weather: lastWeather,
+    error: lastError,
+    version: app.getVersion(),
+    appName: APP_NAME,
+    trayMode: store.config.tray.mode,
+  }));
+
+  ipcMain.handle('weather:refresh', () => refresh());
+
+  ipcMain.handle('settings:patch', (e, partial) => {
+    store.patch(partial);
+    normalizeSources(store.config);
+    store.save();
+    if (partial.refreshMinutes) scheduleNext();
+    if (partial.launchAtLogin !== undefined) {
+      applyLoginItem();
+      const actual = loginItemState();
+      if (actual !== !!store.config.launchAtLogin) store.patch({ launchAtLogin: actual });
+    }
+    refreshTray();
+    buildMenu();
+    broadcast('config:updated', publicConfig());
+    // 换了城市 / 数据源必须重新拉数据，否则面板还停在旧数据上
+    if (partial.location || partial.sources || partial.activeSourceId) refresh();
+    return publicConfig();
+  });
+
+  ipcMain.handle('source:add', (e, src) => {
+    const list = [...(store.config.sources || [])];
+    const id = src.id || `src_${Date.now().toString(36)}`;
+    const entry = {
+      id,
+      type: src.type || 'caiyun',
+      name: src.name || (src.type === 'openmeteo' ? 'Open-Meteo' : '彩云天气'),
+      token: src.token || '',
+      baseUrl: src.baseUrl || '',
+    };
+    const idx = list.findIndex((s) => s.id === id);
+    if (idx >= 0) list[idx] = entry;
+    else list.push(entry);
+    store.patch({ sources: list, activeSourceId: entry.id });
+    refresh();
+    return publicConfig();
+  });
+
+  ipcMain.handle('source:remove', (e, id) => {
+    const list = (store.config.sources || []).filter((s) => s.id !== id);
+    if (!list.length) return { config: publicConfig(), error: '至少保留一个数据源' };
+    let active = store.config.activeSourceId;
+    if (!list.some((s) => s.id === active)) active = list[0].id;
+    store.patch({ sources: list, activeSourceId: active });
+    refresh();
+    return { config: publicConfig() };
+  });
+
+  ipcMain.handle('source:activate', (e, id) => {
+    store.patch({ activeSourceId: id });
+    refresh();
+    return publicConfig();
+  });
+
+  ipcMain.handle('source:test', async (e, src) => {
+    try {
+      const w = await fetchWeather(
+        { type: src.type, token: src.token, baseUrl: src.baseUrl },
+        store.config.location,
+      );
+      return {
+        ok: true,
+        message: `连接成功 · ${w.providerName} · ${w.location.name} ${w.current.temp}℃ ${w.current.text}`,
+        sample: { temp: w.current.temp, text: w.current.text, aqi: w.current.aqi },
+      };
+    } catch (err) {
+      return { ok: false, message: err.message || '连接失败' };
+    }
+  });
+
+  ipcMain.handle('city:search', async (e, q) => searchCities(q));
+
+  ipcMain.handle('city:locate', async () => {
+    const loc = await detectLocationByIP();
+    return loc;
+  });
+
+  ipcMain.handle('settings:reset-location', () => {
+    store.patch({ location: { name: '北京', lat: 39.9042, lon: 116.4074, admin: '中国' } });
+    refresh();
+    return publicConfig();
+  });
+
+  ipcMain.on('window:hide', () => panel && panel.hide());
+  ipcMain.on('window:minimize', () => panel && panel.minimize());
+  ipcMain.on('app:quit', () => { quitting = true; app.quit(); });
+  ipcMain.on('ui:ready', async () => {
+    if (!SHOT_MODE) return;
+    const wantHover = process.argv.includes('--shot-hover');
+    setTimeout(async () => {
+      try {
+        fs.mkdirSync(path.dirname(SHOT_PATH), { recursive: true });
+        if (wantHover) {
+          if (!hoverWin) createHoverWindow();
+          hoverWin.setPosition(120, 120, false);
+          hoverPending = { weather: lastWeather, error: lastError, config: publicConfig() };
+          if (hoverWin.webContents.isLoading()) {
+            await new Promise((resolve) => hoverWin.webContents.once('did-finish-load', resolve));
+          }
+          hoverWin.webContents.send('hover:data', hoverPending);
+          hoverWin.showInactive();
+          await new Promise((r) => setTimeout(r, 900));
+          const img = await hoverWin.webContents.capturePage();
+          fs.writeFileSync(SHOT_PATH.replace(/\.png$/, '-hover.png'), img.toPNG());
+          console.log('SHOT_SAVED hover');
+        } else {
+          if (process.argv.includes('--measure')) {
+            const m = await panel.webContents.executeJavaScript(`(() => {
+              const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right), Math.round(b.width), Math.round(b.height)]; };
+              return { win: [innerWidth, innerHeight], grid: r('.grid'), colR: r('.col.right'), colL: r('.col.left'), hourly: r('.hourly'), precip: r('.precip'), daily: r('.daily'), days: r('.days'), row: r('.day-row'), status: r('.statusbar'), hero: r('.hero'), chips: r('.chips'), stats: r('.stats'),
+                font: getComputedStyle(document.body).fontFamily, fontStatus: document.fonts.status, hasFont: document.fonts.check('12px "PingFang Pro SC"') };
+            })()`);
+            console.log('MEASURE', JSON.stringify(m));
+          }
+          if (SHOT_EVAL) {
+            try {
+              const r = await panel.webContents.executeJavaScript(SHOT_EVAL);
+              console.log('EVAL_RESULT', JSON.stringify(r));
+            } catch (e) {
+              console.log('EVAL_ERROR', e.message);
+            }
+            await new Promise((r) => setTimeout(r, 1500));
+          }
+          if (SHOT_SCROLL) {
+            await panel.webContents.executeJavaScript("document.querySelector('.drawer-body').scrollTop = 9999;");
+            await new Promise((r) => setTimeout(r, 500));
+          }
+          if (SHOT_SEARCH) {
+            await panel.webContents.executeJavaScript(`(() => {
+              document.getElementById('btnSearch').click();
+              const i = document.getElementById('cityInput');
+              i.value = '深圳';
+              i.dispatchEvent(new Event('input'));
+            })()`);
+            await new Promise((r) => setTimeout(r, 1800));
+          }
+          const img = await panel.webContents.capturePage();
+          fs.writeFileSync(SHOT_PATH, img.toPNG());
+          console.log('SHOT_SAVED', SHOT_PATH);
+        }
+      } catch (e) {
+        console.error('截图失败', e);
+      }
+      quitting = true;
+      app.quit();
+    }, 4000);
+  });
+
+  ipcMain.handle('app:open-external', (e, url) => {
+    if (/^https?:\/\//i.test(String(url))) shell.openExternal(url);
+  });
+
+  ipcMain.handle('dialog:message', async (e, opts) => {
+    const res = await dialog.showMessageBox(panel, opts || {});
+    return res.response;
+  });
+}
+
+/* ------------------------------ 生命周期 ------------------------------ */
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => showPanel());
+
+  app.whenReady().then(() => {
+    app.setAppUserModelId('com.clearwin.weather');
+    store = new Store(app.getPath('userData'));
+    normalizeSources(store.config);
+    lastWeather = store.loadWeather();
+
+    try {
+      appIcon = nativeImage.createFromPath(path.join(ROOT, 'build', 'icon.png'));
+    } catch (e) {
+      appIcon = null;
+    }
+
+    registerIpc();
+    createPanel();
+    createTray();
+    refreshTray();
+    applyLoginItem();
+
+    nativeTheme.on('updated', () => {
+      trayIconKey = '';
+      refreshTray();
+    });
+
+    refresh();
+  });
+
+  app.on('window-all-closed', (e) => {
+    // 常驻托盘，不退出
+  });
+
+  app.on('before-quit', () => {
+    quitting = true;
+  });
+
+  app.on('activate', () => showPanel());
+}
