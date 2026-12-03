@@ -169,13 +169,14 @@ async function fetchCaiyun({ token, baseUrl, location }) {
   }
   const base = String(baseUrl || 'https://api.caiyunapp.com').trim().replace(/\/+$/, '');
   const coord = `${Number(location.lon).toFixed(4)},${Number(location.lat).toFixed(4)}`;
-  const url = (p) => `${base}/v2.6/${encodeURIComponent(token)}/${coord}/${p}?unit=metric:v2`;
+  const url = (p, extra = '') =>
+    `${base}/v2.6/${encodeURIComponent(token)}/${coord}/${p}?unit=metric:v2${extra}`;
 
   // weather.json 一次返回实时 + 小时 + 7 天，比分别请求 4 个端点更省额度，
   // 也避免并发触发彩云的 QPS 限制（之前切换数据源后拿不到数据就是这个原因）。
   let wx;
   try {
-    wx = await getJSON(url('weather.json?alert=false'), { timeout: 12000 });
+    wx = await getJSON(url('weather.json', '&alert=false'), { timeout: 12000 });
   } catch (err) {
     const status = err.status;
     if (status === 400 || status === 401 || status === 403) {
@@ -184,7 +185,7 @@ async function fetchCaiyun({ token, baseUrl, location }) {
       throw e;
     }
     if (status === 429) {
-      const e = new Error('请求过于频繁，已超出彩云天气免费额度');
+      const e = new Error('请求过于频繁或调用额度已用完（免费版 QPS 为 1）');
       e.code = 'RATE_LIMIT';
       throw e;
     }
@@ -197,7 +198,9 @@ async function fetchCaiyun({ token, baseUrl, location }) {
   const rt = result.realtime;
   if (!rt) throw new Error('彩云天气返回数据异常');
 
-  // 分钟级降水是单独接口，失败不影响主数据
+  // 分钟级降水是单独接口，失败不影响主数据。
+  // 免费版 QPS 只有 1，两个请求必须错开，否则第二个会被 429 掉。
+  await new Promise((r) => setTimeout(r, 500));
   let minutely = null;
   try {
     const mn = await getJSON(url('minutely.json'), { timeout: 8000 });

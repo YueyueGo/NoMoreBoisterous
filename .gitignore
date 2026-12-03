@@ -5,9 +5,10 @@ dist*/
 Thumbs.db
 right_edge.png
 
-# 打包产物：只保留免安装 exe，绿色目录 / 安装包 / 调试信息不入库
+# 打包产物不入库：绿色目录（单个 exe 188MB，超 GitHub 100MB 单文件上限）
+# 与 portable / NSIS 安装包（会被 Windows 智能应用控制拦截）都不进仓库，
+# 发布包通过 GitHub Releases 提供 zip 附件。
 release/*
-!release/*-portable.exe
 
 # build 目录只留应用图标（其余是调试截图与请求夹具）
 build/*

@@ -22,7 +22,8 @@ SOFTWARE.
 
 ---
 
-随包分发的 MiSans 字体（renderer/fonts/MiSans-*.ttf）
-版权归小米科技有限责任公司所有，依据《MiSans 字体知识产权许可协议》免费商用，
-不在本 MIT 许可证授权范围内：允许随本软件嵌入使用，但须注明使用了 MiSans 字体，
-且不得改编字体、不得单独再分发字体文件。
+随包分发的 Noto Sans SC 字体（renderer/fonts/NotoSansSC-*.otf）
+版权归 Google LLC / Adobe 及 Noto 项目贡献者所有，依据 SIL Open Font License 1.1
+授权（许可证原文见 renderer/fonts/OFL.txt），不在本 MIT 许可证授权范围内。
+OFL 允许自由使用、修改与再分发（含随软件发布），条件是保留许可证与版权声明，
+且字体不得单独以「Noto」为名售卖。

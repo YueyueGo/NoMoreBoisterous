@@ -552,7 +552,7 @@ function registerIpc() {
             const m = await panel.webContents.executeJavaScript(`(() => {
               const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right), Math.round(b.width), Math.round(b.height)]; };
               return { win: [innerWidth, innerHeight], grid: r('.grid'), colR: r('.col.right'), colL: r('.col.left'), hourly: r('.hourly'), precip: r('.precip'), daily: r('.daily'), days: r('.days'), row: r('.day-row'), status: r('.statusbar'), hero: r('.hero'), chips: r('.chips'), stats: r('.stats'),
-                font: getComputedStyle(document.body).fontFamily, fontStatus: document.fonts.status, hasFont: document.fonts.check('12px "MiSans"') };
+                font: getComputedStyle(document.body).fontFamily, fontStatus: document.fonts.status, hasFont: document.fonts.check('12px "Noto Sans SC"') };
             })()`);
             console.log('MEASURE', JSON.stringify(m));
           }

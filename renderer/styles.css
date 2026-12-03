@@ -1,24 +1,24 @@
 /* 今天能不能不下雨 - 界面样式 */
-/* 界面字体：MiSans（小米，免费商用；协议要求注明「使用 MiSans 字体」） */
+/* 界面字体：Noto Sans SC（思源黑体简体，SIL OFL 1.1 开源，可自由再分发） */
 @font-face {
-  font-family: "MiSans";
-  src: url("fonts/MiSans-Regular.ttf") format("truetype");
+  font-family: "Noto Sans SC";
+  src: url("fonts/NotoSansSC-Regular.otf") format("opentype");
   font-weight: 100 450;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "MiSans";
-  src: url("fonts/MiSans-Medium.ttf") format("truetype");
+  font-family: "Noto Sans SC";
+  src: url("fonts/NotoSansSC-Medium.otf") format("opentype");
   font-weight: 451 550;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "MiSans";
-  src: url("fonts/MiSans-Demibold.ttf") format("truetype");
+  font-family: "Noto Sans SC";
+  src: url("fonts/NotoSansSC-Bold.otf") format("opentype");
   font-weight: 551 900;
   font-style: normal;
   font-display: swap;
@@ -39,7 +39,7 @@
   --g2: #7c4ddb;
   --g3: #2bd2e6;
   --radius: 20px;
-  --font: "MiSans", "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  --font: "Noto Sans SC", "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
 }
 
 html {

@@ -1,23 +1,23 @@
-/* 界面字体：MiSans（小米，免费商用） */
+/* 界面字体：Noto Sans SC（SIL OFL 1.1） */
 @font-face {
-  font-family: "MiSans";
-  src: url("fonts/MiSans-Regular.ttf") format("truetype");
+  font-family: "Noto Sans SC";
+  src: url("fonts/NotoSansSC-Regular.otf") format("opentype");
   font-weight: 100 450;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "MiSans";
-  src: url("fonts/MiSans-Medium.ttf") format("truetype");
+  font-family: "Noto Sans SC";
+  src: url("fonts/NotoSansSC-Medium.otf") format("opentype");
   font-weight: 451 550;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "MiSans";
-  src: url("fonts/MiSans-Demibold.ttf") format("truetype");
+  font-family: "Noto Sans SC";
+  src: url("fonts/NotoSansSC-Bold.otf") format("opentype");
   font-weight: 551 900;
   font-style: normal;
   font-display: swap;
@@ -28,7 +28,7 @@
 html, body {
   width: 100%; height: 100%;
   background: transparent;
-  font-family: "MiSans", "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  font-family: "Noto Sans SC", "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
   color: #eaf1fb;
   overflow: hidden;
   user-select: none;
