@@ -18,9 +18,14 @@ if (process.argv.includes('--disable-gpu')) {
 }
 const ROOT = path.join(__dirname, '..');
 
-// 应用改名后仍沿用原配置目录（%APPDATA%/clearwin-weather），避免用户设置与 Token 丢失
+// 配置目录：从旧名 clearwin-weather 一次性迁移到 NoMoreBoisterous，之后固定使用新目录
 try {
-  app.setPath('userData', path.join(app.getPath('appData'), 'clearwin-weather'));
+  const legacyDir = path.join(app.getPath('appData'), 'clearwin-weather');
+  const dataDir = path.join(app.getPath('appData'), 'NoMoreBoisterous');
+  if (!fs.existsSync(dataDir) && fs.existsSync(legacyDir)) {
+    fs.cpSync(legacyDir, dataDir, { recursive: true });
+  }
+  app.setPath('userData', dataDir);
 } catch (e) {
   console.error('设置配置目录失败', e);
 }
@@ -396,6 +401,10 @@ function loginItemState() {
 function applyLoginItem() {
   if (!app.isPackaged) return false;
   try {
+    // 迁移：清掉旧 AppUserModelId 名下的自启动项，避免登录时拉起已失效的旧路径
+    app.setLoginItemSettings({ openAtLogin: false, name: 'com.clearwin.weather' });
+  } catch (e) { /* 旧项不存在时忽略 */ }
+  try {
     app.setLoginItemSettings({
       openAtLogin: !!store.config.launchAtLogin,
       path: launchTarget(),
@@ -543,7 +552,7 @@ function registerIpc() {
             const m = await panel.webContents.executeJavaScript(`(() => {
               const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right), Math.round(b.width), Math.round(b.height)]; };
               return { win: [innerWidth, innerHeight], grid: r('.grid'), colR: r('.col.right'), colL: r('.col.left'), hourly: r('.hourly'), precip: r('.precip'), daily: r('.daily'), days: r('.days'), row: r('.day-row'), status: r('.statusbar'), hero: r('.hero'), chips: r('.chips'), stats: r('.stats'),
-                font: getComputedStyle(document.body).fontFamily, fontStatus: document.fonts.status, hasFont: document.fonts.check('12px "PingFang Pro SC"') };
+                font: getComputedStyle(document.body).fontFamily, fontStatus: document.fonts.status, hasFont: document.fonts.check('12px "MiSans"') };
             })()`);
             console.log('MEASURE', JSON.stringify(m));
           }
@@ -600,7 +609,7 @@ if (!gotLock) {
   app.on('second-instance', () => showPanel());
 
   app.whenReady().then(() => {
-    app.setAppUserModelId('com.clearwin.weather');
+    app.setAppUserModelId('com.nomoreboisterous.weather');
     store = new Store(app.getPath('userData'));
     normalizeSources(store.config);
     lastWeather = store.loadWeather();

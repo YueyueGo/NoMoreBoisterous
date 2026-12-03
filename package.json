@@ -1,14 +1,14 @@
 {
-  "name": "clearwin-weather",
-  "version": "1.2.1",
-  "description": "今天能不能不下雨 - 常驻托盘的 Windows 桌面天气",
+  "name": "nomoreboisterous",
+  "version": "1.3.0",
+  "description": "今天能不能不下雨 (NoMoreBoisterous) - 常驻托盘的 Windows 桌面天气",
   "main": "electron/main.js",
-  "author": "ClearWin",
+  "author": "NoMoreBoisterous",
   "license": "MIT",
   "scripts": {
-    "start": "electron .",
-    "dev": "electron . --dev",
-    "shot": "electron . --screenshot",
+    "start": "node scripts/dev.js",
+    "dev": "node scripts/dev.js --dev",
+    "shot": "node scripts/dev.js --screenshot",
     "icons": "node scripts/gen-icons.js",
     "icon": "python scripts/make-icon.py",
     "pack": "electron-builder --dir",
@@ -20,7 +20,7 @@
     "electron-builder": "^25.1.8"
   },
   "build": {
-    "appId": "com.clearwin.weather",
+    "appId": "com.nomoreboisterous.weather",
     "productName": "今天能不能不下雨",
     "directories": {
       "output": "release",
@@ -34,7 +34,7 @@
     ],
     "win": {
       "icon": "build/icon.ico",
-      "artifactName": "RainOrNot-${version}-${arch}.${ext}",
+      "artifactName": "NoMoreBoisterous-${version}-${arch}.${ext}",
       "target": [
         {
           "target": "nsis",
@@ -56,10 +56,10 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "shortcutName": "今天能不能不下雨",
-      "artifactName": "RainOrNot-Setup-${version}.${ext}"
+      "artifactName": "NoMoreBoisterous-Setup-${version}.${ext}"
     },
     "portable": {
-      "artifactName": "RainOrNot-${version}-portable.${ext}"
+      "artifactName": "NoMoreBoisterous-${version}-portable.${ext}"
     }
   }
 }

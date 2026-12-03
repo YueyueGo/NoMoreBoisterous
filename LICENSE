@@ -22,5 +22,7 @@ SOFTWARE.
 
 ---
 
-随包分发的「苹方 Pro SC」字体（renderer/fonts/PingFangProSC-Regular.ttf）
-版权归 Apple Inc. 所有，不在本许可证授权范围内，仅限本地构建与个人使用。
+随包分发的 MiSans 字体（renderer/fonts/MiSans-*.ttf）
+版权归小米科技有限责任公司所有，依据《MiSans 字体知识产权许可协议》免费商用，
+不在本 MIT 许可证授权范围内：允许随本软件嵌入使用，但须注明使用了 MiSans 字体，
+且不得改编字体、不得单独再分发字体文件。

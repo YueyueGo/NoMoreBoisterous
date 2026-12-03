@@ -1,10 +1,10 @@
-# 今天能不能不下雨 · RainOrNot
+# 今天能不能不下雨 · NoMoreBoisterous
 
 <img src="docs/icon.png" width="112" align="right" alt="应用图标">
 
 一款常驻 Windows 系统托盘的桌面天气软件，参考 [TrayWeather](https://github.com/FelixdelasPozas/TrayWeather) 的思路，用 Electron 重写为现代化的界面与托盘体验。名字取自每天出门前那句最实在的疑问——降水预报（未来两小时 + 逐小时柱状图）因此被放在首页最显眼的位置。
 
-**下载**：`release/RainOrNot-1.2.1-portable.exe`（免安装单文件，双击即用；首次运行会在设置里配置数据源与开机自启）。绿色目录版与安装包请参考下文「打包」一节自行构建。
+**下载**：`release/NoMoreBoisterous-1.3.0-portable.exe`（免安装单文件，双击即用；首次运行会在设置里配置数据源与开机自启）。绿色目录版与安装包请参考下文「打包」一节自行构建。
 
 ![主界面](docs/main.png)
 
@@ -62,7 +62,7 @@ npm run dist
 >
 > 代价：exe 图标/名称仍是 Electron 的（窗口与托盘图标不受影响），没有安装程序，只能以绿色目录形式使用。想要正常的安装包/自定义 exe 图标，需要关闭智能应用控制（关闭后需重装系统才能重新开启）或购买代码签名证书。
 >
-> **单文件 portable.exe 同样会被拦**：NSIS 自解压外壳是打包时现生成的，未签名，SAC 会直接报「应用程序控制策略已阻止此文件」。所以在本机请用绿色目录版；`release/RainOrNot-*-portable.exe` 只适合关闭了 SAC 的机器。
+> **单文件 portable.exe 同样会被拦**：NSIS 自解压外壳是打包时现生成的，未签名，SAC 会直接报「应用程序控制策略已阻止此文件」。所以在本机请用绿色目录版；`release/NoMoreBoisterous-*-portable.exe` 只适合关闭了 SAC 的机器。
 
 **开机自启**：设置 → 通用 → 开机自启动。绿色版每次启动都会用当前 exe 路径重写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，所以把目录挪到别处后，从新位置启动一次即可继续生效。
 
@@ -114,6 +114,7 @@ renderer/
   hover.html|css|js  托盘悬停卡片
   icons.js           界面用 SVG 天气图标
 scripts/
+  dev.js             开发启动器（先清掉 ELECTRON_RUN_AS_NODE 再拉起 electron）
   make-icon.py       设计稿 → 圆角方形应用图标（icon.png / 多尺寸 icon.ico）
   gen-icons.js       托盘图标预览图（人工校验用）
 ```
@@ -122,12 +123,24 @@ scripts/
 
 **托盘图标是代码直接画出来的**，没有引入任何图形库：天气符号用有符号距离场（SDF）描述，光栅器做 4×4 超采样抗锯齿与 src-over 合成，再用自写的 PNG 编码器（zlib + CRC32）输出位图，交给 `nativeImage` 生成托盘图标。温度数字使用 5×7 / 3×5 两套点阵字体，按图标尺寸自动切换，因此图标在任何 DPI 下都清晰，且无需打包一堆静态图片。
 
-**字体**：界面统一使用随包分发的「苹方 Pro SC」(`renderer/fonts/PingFangProSC-Regular.ttf`)，通过 `@font-face` 加载，无需用户系统安装。
+**字体**：界面统一使用随包分发的 **MiSans**（小米，`renderer/fonts/MiSans-{Regular,Medium,Demibold}.ttf`），通过三档 `@font-face` 覆盖 100–900 字重，无需用户系统安装，也不依赖系统里有苹方。
 
 **天气符号与界面配色同源**：托盘图标、面板大图标、7 天列表图标都基于同一套天气代码（`CLEAR_DAY`、`PARTLY_CLOUDY_NIGHT`、`MODERATE_RAIN` 等），面板背景光晕颜色随天气类别切换。
+
+## 字体选型
+
+| 字体 | 授权 | 能否随包分发 / 入库 | 备注 |
+| --- | --- | --- | --- |
+| **MiSans**（本项目采用） | 免费商用（小米自有协议） | 可随软件嵌入；**不可单独再分发字体文件、不可改编** | 观感最接近苹方，10 个字重，29093 字 |
+| 思源黑体 / Noto Sans SC | **SIL OFL 1.1（真开源）** | 可自由再分发、可修改 | 最省心的开源选择，字面比 MiSans 略「方」 |
+| HarmonyOS Sans | 免费商用（华为协议） | 可随软件嵌入 | 与 MiSans 同级别，偏中性 |
+| 阿里巴巴普惠体 | 免费商用 | 可随软件嵌入 | 字面偏传统 |
+| 得意黑 Smiley Sans | SIL OFL 1.1 | 可自由再分发 | 风格强烈，只适合标题 |
+
+**结论**：MiSans 完全可以用，代价是「注明使用 + 不单独分发字体文件」。如果哪天要把仓库公开、希望彻底没有顾虑，把 `renderer/fonts/` 换成思源黑体（OFL）即可，只需改 `styles.css` / `hover.css` 里的三个 `@font-face`。
 
 ## 说明
 
 - 天气数据来自第三方服务，仅供参考。
 - 托盘图标为程序化绘制；应用图标由 `docs/icon.png` 这张设计稿裁切圆角后生成（`python scripts/make-icon.py <设计稿>` 可复现）。
-- 随包分发的「苹方 Pro SC」版权归 Apple 所有，仅作本地构建/个人使用，不建议再分发。
+- 随包分发的 **MiSans** 版权归小米科技所有，按《MiSans 字体知识产权许可协议》**免费商用**（非开源）：允许自由使用与随软件嵌入，但须在软件中注明使用了 MiSans、不得改编字体、不得单独再分发字体文件。面板「设置 → 关于」与本文档均已注明。
