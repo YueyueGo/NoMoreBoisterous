@@ -19,10 +19,12 @@ if (process.argv.includes('--disable-gpu')) {
 const ROOT = path.join(__dirname, '..');
 
 // 配置目录：从旧名 clearwin-weather 一次性迁移到 NoMoreBoisterous，之后固定使用新目录
+// 截图/自测（--screenshot）用独立的配置目录，否则会和正在运行的正式实例抢单实例锁，直接静默退出
+const SHOT_PROFILE = process.argv.some((a) => a.startsWith('--screenshot'));
 try {
   const legacyDir = path.join(app.getPath('appData'), 'clearwin-weather');
-  const dataDir = path.join(app.getPath('appData'), 'NoMoreBoisterous');
-  if (!fs.existsSync(dataDir) && fs.existsSync(legacyDir)) {
+  const dataDir = path.join(app.getPath('appData'), SHOT_PROFILE ? 'NoMoreBoisterous-shot' : 'NoMoreBoisterous');
+  if (!SHOT_PROFILE && !fs.existsSync(dataDir) && fs.existsSync(legacyDir)) {
     fs.cpSync(legacyDir, dataDir, { recursive: true });
   }
   app.setPath('userData', dataDir);
@@ -547,6 +549,15 @@ function registerIpc() {
           hoverWin.webContents.send('hover:data', hoverPending);
           hoverWin.showInactive();
           await new Promise((r) => setTimeout(r, 900));
+          if (SHOT_EVAL) {
+            try {
+              const r = await hoverWin.webContents.executeJavaScript(SHOT_EVAL);
+              console.log('EVAL_RESULT', JSON.stringify(r));
+            } catch (e) {
+              console.log('EVAL_ERROR', e.message);
+            }
+            await new Promise((r) => setTimeout(r, 300));
+          }
           const img = await hoverWin.webContents.capturePage();
           fs.writeFileSync(SHOT_PATH.replace(/\.png$/, '-hover.png'), img.toPNG());
           console.log('SHOT_SAVED hover');

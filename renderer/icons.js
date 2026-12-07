@@ -18,13 +18,20 @@
     `<linearGradient id="${id}${uid}" x1="0" y1="0" x2="0.35" y2="1">` +
     `<stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
 
+  // 光芒必须绕「太阳自己的圆心」旋转。早先用 CSS 的 transform-origin: 32px 32px
+  // （图标中心）来转，而云遮日 / 霾 / 浮尘的太阳并不在图标中心，转起来光芒会离开太阳、
+  // 被 SVG 边界裁掉——在悬停卡片上就是几道黄线飘到卡片右上角。改用 SMIL 显式指定圆心。
   function rays(cx, cy, r1, r2, w, color) {
     let out = '';
     for (let i = 0; i < 8; i++) {
       const a = (i * Math.PI) / 4 - Math.PI / 2;
       out += `<line x1="${(cx + Math.cos(a) * r1).toFixed(1)}" y1="${(cy + Math.sin(a) * r1).toFixed(1)}" x2="${(cx + Math.cos(a) * r2).toFixed(1)}" y2="${(cy + Math.sin(a) * r2).toFixed(1)}"/>`;
     }
-    return `<g stroke="${color}" stroke-width="${w}" stroke-linecap="round">${out}</g>`;
+    return (
+      `<g stroke="${color}" stroke-width="${w}" stroke-linecap="round">` +
+      `<animateTransform attributeName="transform" type="rotate" from="0 ${cx} ${cy}" to="360 ${cx} ${cy}" dur="46s" repeatCount="indefinite"/>` +
+      `${out}</g>`
+    );
   }
 
   function cloudGroup(uid, cls = '') {
@@ -58,7 +65,7 @@
     switch (c) {
       case 'CLEAR_DAY':
       case 'CLEAR':
-        parts.push(`<g class="wc-spin">${rays(32, 32, 18, 25.5, 4.6, `url(#su${uid})`)}</g>`, sunCore(32, 32, 12));
+        parts.push(rays(32, 32, 18, 25.5, 4.6, `url(#su${uid})`), sunCore(32, 32, 12));
         break;
 
       case 'CLEAR_NIGHT':
@@ -67,7 +74,7 @@
 
       case 'PARTLY_CLOUDY_DAY':
       case 'PARTLY_CLOUDY':
-        parts.push(`<g class="wc-spin">${rays(43, 21, 13, 18, 3.4, `url(#su${uid})`)}</g>`, sunCore(43, 21, 8.6));
+        parts.push(rays(43, 21, 13, 18, 3.4, `url(#su${uid})`), sunCore(43, 21, 8.6));
         parts.push(`<g mask="url(#cut${uid})" transform="translate(-2,6)">${cloudGroup(uid)}</g>`);
         break;
 
@@ -129,7 +136,7 @@
       case 'MODERATE_HAZE':
       case 'HEAVY_HAZE':
       case 'HAZE':
-        parts.push(`<g class="wc-spin">${rays(32, 26, 15.5, 21.5, 3.8, `url(#su${uid})`)}</g>`, sunCore(32, 26, 10));
+        parts.push(rays(32, 26, 15.5, 21.5, 3.8, `url(#su${uid})`), sunCore(32, 26, 10));
         parts.push(
           `<g stroke="${C.line}" stroke-width="4.6" stroke-linecap="round" class="wc-fog">` +
             '<line x1="14" y1="48" x2="50" y2="48"/><line x1="20" y1="57" x2="44" y2="57"/></g>',
@@ -138,7 +145,7 @@
 
       case 'DUST':
       case 'SAND':
-        parts.push(`<g class="wc-spin">${rays(32, 25, 15, 21, 3.6, `url(#su${uid})`)}</g>`, sunCore(32, 25, 9.5));
+        parts.push(rays(32, 25, 15, 21, 3.6, `url(#su${uid})`), sunCore(32, 25, 9.5));
         parts.push(
           `<g stroke="${C.line}" stroke-width="4.4" stroke-linecap="round" class="wc-fog">` +
             '<line x1="14" y1="47" x2="50" y2="47"/></g>' +

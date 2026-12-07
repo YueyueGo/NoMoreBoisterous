@@ -112,8 +112,6 @@ body { padding: 12px; }
   color: rgba(234, 241, 251, 0.55);
 }
 
-.wc-spin { animation: rotate 46s linear infinite; transform-origin: 32px 32px; }
-@keyframes rotate { to { transform: rotate(360deg); } }
 .wc-rain { animation: rainFall 1.7s ease-in-out infinite; }
 @keyframes rainFall { 0% { opacity: 0; transform: translateY(-3px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(5px); } }
 .wc-fog { animation: fogDrift 3.4s ease-in-out infinite; }
