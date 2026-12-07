@@ -264,7 +264,7 @@ function togglePanel() {
 function createHoverWindow() {
   hoverWin = new BrowserWindow({
     width: 324,
-    height: 232,
+    height: 256,
     show: false,
     frame: false,
     transparent: true,
@@ -292,7 +292,7 @@ function hoverPosition() {
   const display = screen.getDisplayNearestPoint(pt);
   const wa = display.workArea;
   const w = 324;
-  const h = 232;
+  const h = 256;
   const gap = 10;
   const atBottom = pt.y >= wa.y + wa.height - 6;
   const atTop = pt.y <= wa.y + 6;

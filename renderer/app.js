@@ -105,18 +105,22 @@ function renderHero() {
     ? `最高 ${fmtTemp(d0.max)} · 最低 ${fmtTemp(d0.min)}${cur.comfort ? ' · ' + cur.comfort : ''}`
     : '—';
 
-  const chips = [];
-  if (cur.aqi !== null && cur.aqi !== undefined) {
-    chips.push(`<span class="chip"><i class="qe lv${cur.aqiLevel || 1}"></i>AQI <b>${cur.aqi}</b> ${cur.aqiText || ''}</span>`);
-  }
+  // 两行固定排版：第一行风向 + AQI，第二行日出 + 日落（以前自动折行，长城市名/长风力会把顺序打乱）
+  const rowTop = [];
+  const rowSun = [];
   if (cur.windSpeed !== null && cur.windSpeed !== undefined) {
-    chips.push(`<span class="chip">${cur.windText || '风'} <b>${cur.windSpeed}</b> km/h</span>`);
+    rowTop.push(`<span class="chip">${cur.windText || '风'} <b>${cur.windSpeed}</b> km/h</span>`);
+  }
+  if (cur.aqi !== null && cur.aqi !== undefined) {
+    rowTop.push(`<span class="chip"><i class="qe lv${cur.aqiLevel || 1}"></i>AQI <b>${cur.aqi}</b> ${cur.aqiText || ''}</span>`);
   }
   if (w.astro && w.astro.sunrise) {
-    chips.push(`<span class="chip">日出 <b>${fmtTime(w.astro.sunrise)}</b></span>`);
-    chips.push(`<span class="chip">日落 <b>${fmtTime(w.astro.sunset)}</b></span>`);
+    rowSun.push(`<span class="chip">日出 <b>${fmtTime(w.astro.sunrise)}</b></span>`);
+    rowSun.push(`<span class="chip">日落 <b>${fmtTime(w.astro.sunset)}</b></span>`);
   }
-  $('chips').innerHTML = chips.join('');
+  $('chips').innerHTML =
+    (rowTop.length ? `<div class="chip-row">${rowTop.join('')}</div>` : '') +
+    (rowSun.length ? `<div class="chip-row">${rowSun.join('')}</div>` : '');
 }
 
 /* ---------------------------- 渲染：指标 ---------------------------- */

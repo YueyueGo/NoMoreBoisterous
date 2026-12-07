@@ -55,26 +55,28 @@ body { padding: 12px; }
 .hv[data-cond="thunder"] .hv-glow { background: #7a4dd0; }
 .hv[data-cond="fog"] .hv-glow { background: #5a6c82; }
 
-.hv-top { display: flex; align-items: flex-start; justify-content: space-between; position: relative; z-index: 2; height: 24px; padding-right: 46px; }
-.hv-loc { font-size: 12px; color: rgba(234, 241, 251, 0.72); padding-top: 2px; }
+/* 卡片高度固定 208px，行高必须刚性（flex: 0 0 auto）：否则任意一行内容变长，
+   flex 会把其它行等比压扁——表现就是底下那条降水提示被「框」压得只剩半行字 */
+.hv-top { display: flex; align-items: flex-start; justify-content: space-between; position: relative; z-index: 2; flex: 0 0 auto; height: 24px; padding-right: 46px; }
+.hv-loc { font-size: 12px; color: rgba(234, 241, 251, 0.72); padding-top: 2px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hv-ic { position: absolute; right: 6px; top: 2px; opacity: 0.95; }
 .hv-ic .wx-icon { animation: bob 5s ease-in-out infinite; }
 @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 
-.hv-mid { display: flex; align-items: flex-end; position: relative; z-index: 2; }
+.hv-mid { display: flex; align-items: flex-end; position: relative; z-index: 2; flex: 0 0 auto; }
 .hv-temp {
   display: flex; align-items: flex-start;
   font-size: 46px; font-weight: 400; line-height: 1; letter-spacing: -2px;
   font-variant-numeric: tabular-nums;
 }
 .hv-temp .d { font-size: 20px; margin-top: 4px; color: rgba(234, 241, 251, 0.65); }
-.hv-sub { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: rgba(234, 241, 251, 0.62); margin-top: 3px; }
-.hv-sub #hvCond { color: rgba(234, 241, 251, 0.9); font-weight: 500; }
+.hv-sub { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: rgba(234, 241, 251, 0.62); margin-top: 3px; flex: 0 0 auto; min-width: 0; white-space: nowrap; overflow: hidden; }
+.hv-sub #hvCond { color: rgba(234, 241, 251, 0.9); font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .hv-sub .sep { opacity: 0.4; }
 
-.hv-line { height: 1px; background: rgba(255, 255, 255, 0.08); margin: 9px 0 8px; }
+.hv-line { flex: 0 0 auto; height: 1px; background: rgba(255, 255, 255, 0.08); margin: 9px 0 8px; }
 
-.hv-stats { display: flex; gap: 6px; }
+.hv-stats { display: flex; gap: 6px; flex: 0 0 auto; }
 .hv-stat {
   flex: 1; min-width: 0; padding: 5px 8px; border-radius: 9px;
   background: rgba(255, 255, 255, 0.05);
@@ -90,13 +92,13 @@ body { padding: 12px; }
 .hv-stat .v.lv6 { color: #c084fc; }
 
 .hv-foot {
-  display: flex; justify-content: space-between; align-items: center;
+  display: flex; justify-content: space-between; align-items: center; flex: 0 0 auto;
   margin-top: auto; padding-top: 8px;
   font-size: 10px; color: rgba(234, 241, 251, 0.42);
 }
 
 .hv-rain {
-  display: flex; align-items: center; gap: 5px;
+  display: flex; align-items: center; gap: 5px; flex: 0 0 auto;
   margin-top: 7px; padding: 4px 8px;
   border-radius: 8px;
   background: rgba(96, 165, 250, 0.13);
@@ -105,7 +107,7 @@ body { padding: 12px; }
   white-space: nowrap; overflow: hidden;
 }
 .hv-rain svg { flex: 0 0 auto; opacity: 0.85; }
-.hv-rain span { overflow: hidden; text-overflow: ellipsis; }
+.hv-rain span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .hv-rain.dry {
   background: rgba(255, 255, 255, 0.045);
   border-color: rgba(255, 255, 255, 0.07);

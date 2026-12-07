@@ -6,7 +6,7 @@
 
 整个项目是**用大模型 vibe coding 出来的**：需求用自然语言提，代码、托盘图标光栅器、打包发布脚本都由模型边写边跑边看截图迭代而成，详见文末「这个项目是怎么写出来的」。
 
-**下载**：[`NoMoreBoisterous-1.4.2-win64.zip`](https://github.com/YueyueGo/NoMoreBoisterous/releases/download/v1.4.2/NoMoreBoisterous-1.4.2-win64.zip)（绿色版，104MB）。解压到任意目录，双击 `今天能不能不下雨.exe` 即用——无需安装、无需管理员权限，关掉面板后驻留系统托盘。想开机自启就在设置里打开开关。
+**下载**：[`NoMoreBoisterous-1.4.3-win64.zip`](https://github.com/YueyueGo/NoMoreBoisterous/releases/download/v1.4.3/NoMoreBoisterous-1.4.3-win64.zip)（绿色版，104MB）。解压到任意目录，双击 `今天能不能不下雨.exe` 即用——无需安装、无需管理员权限，关掉面板后驻留系统托盘。想开机自启就在设置里打开开关。
 
 ![主界面](docs/main.png)
 
