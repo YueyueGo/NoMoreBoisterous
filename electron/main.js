@@ -59,6 +59,7 @@ let lastError = null;
 let trayIconKey = '';
 let trayImage = null;
 let hoverHideTimer = null;
+let trayHasTip = false; // 托盘图标当前是否带着 tooltip（Win11 上无法清空，只能重建）
 let hoverShowTimer = null;
 let hoverPending = null;
 let appIcon = null;
@@ -140,9 +141,16 @@ function refreshTray() {
   } catch (e) {
     console.error(e);
   }
-  // 开启悬停卡片时关掉系统原生 tooltip，否则两个浮层会叠在一起
+  // 悬停卡片开启时不能给托盘图标留 tooltip：Electron 没有「移除 tooltip」的接口，
+  // setToolTip('') 在 Windows 11 上会变成一个空白的原生提示框——鼠标停在图标上时，
+  // 它正好压在悬停卡片右下角（时间旁边那个小灰方块）。只能重建图标，让它从一开始就没有 tooltip。
   const hoverOn = store.config.tray.hoverPanel !== false;
-  tray.setToolTip(hoverOn ? '' : tooltipText());
+  if (!hoverOn) {
+    tray.setToolTip(tooltipText());
+    trayHasTip = true;
+  } else if (trayHasTip) {
+    recreateTray(false);
+  }
 }
 
 /* ------------------------------ 数据刷新 ------------------------------ */
@@ -327,6 +335,13 @@ function showHover() {
     if (!hoverWin || hoverWin.isDestroyed()) return;
     hoverWin.showInactive();
     hoverWin.setAlwaysOnTop(true, 'screen-saver');
+    // Windows 的原生托盘提示（即使文本为空）大约在悬停 1 秒后才冒出来，层级可能压过卡片；
+    // 再抬一次窗口，把它盖在下面
+    setTimeout(() => {
+      if (hoverWin && !hoverWin.isDestroyed() && hoverWin.isVisible()) {
+        hoverWin.setAlwaysOnTop(true, 'screen-saver');
+      }
+    }, 900);
   }, 20);
 }
 
@@ -363,9 +378,26 @@ function buildMenu() {
   ]);
 }
 
-function createTray() {
+function recreateTray(withTip) {
+  const old = tray;
+  tray = null;
+  if (old) {
+    try {
+      old.destroy();
+    } catch (e) {
+      /* 已经销毁 */
+    }
+  }
+  createTray(withTip);
+}
+
+function createTray(withTip) {
   tray = new Tray(buildTrayImage());
-  tray.setToolTip(store.config.tray.hoverPanel !== false ? '' : tooltipText());
+  trayHasTip = false;
+  if (withTip) {
+    tray.setToolTip(tooltipText());
+    trayHasTip = true;
+  }
   buildMenu();
   tray.on('click', () => togglePanel());
   tray.on('right-click', () => {
@@ -636,7 +668,7 @@ if (!gotLock) {
 
     registerIpc();
     createPanel();
-    createTray();
+    createTray(store.config.tray.hoverPanel === false);
     refreshTray();
     applyLoginItem();
 

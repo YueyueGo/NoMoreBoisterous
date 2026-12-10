@@ -1,6 +1,6 @@
 {
   "name": "nomoreboisterous",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "description": "今天能不能不下雨 (NoMoreBoisterous) - 常驻托盘的 Windows 桌面天气",
   "main": "electron/main.js",
   "author": "NoMoreBoisterous",
