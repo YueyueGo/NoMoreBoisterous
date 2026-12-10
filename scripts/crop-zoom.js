@@ -1,5 +1,6 @@
 'use strict';
-// 临时工具：解码 PNG → 裁剪 → 最近邻放大 → 重新编码（本机没有 PIL/ImageMagick）
+// 截图放大工具：解码 PNG → 按比例裁剪 → 最近邻放大 → 重新编码（本机没有 PIL / ImageMagick）
+// 用法：node scripts/crop-zoom.js <src.png> <out.png> <x0> <y0> <w> <h> [scale]   // 比例都是 0~1
 const fs = require('fs');
 const zlib = require('zlib');
 const { encodePNG } = require('../electron/lib/png');

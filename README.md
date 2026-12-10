@@ -186,6 +186,7 @@ scripts/
   make-icon.py       设计稿 → 圆角方形应用图标（icon.png / 多尺寸 icon.ico）
   gen-icons.js       托盘图标预览图（人工校验用）
   release.py         用 git 凭据里的令牌创建 Release 并上传绿色版 zip
+  crop-zoom.js       截图放大工具（按比例裁剪 + 最近邻放大，排查 UI 用）
 ```
 
 ## 实现要点
