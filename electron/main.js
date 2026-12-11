@@ -1,6 +1,6 @@
 'use strict';
 const {
-  app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, nativeTheme, screen, shell, dialog,
+  app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, nativeTheme, screen, shell, dialog, desktopCapturer,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -257,6 +257,7 @@ function createPanel() {
 }
 
 function showPanel() {
+  hideHover();
   if (!panel || panel.isDestroyed()) createPanel();
   if (panel.isMinimized()) panel.restore();
   panel.show();
@@ -271,8 +272,8 @@ function togglePanel() {
 
 function createHoverWindow() {
   hoverWin = new BrowserWindow({
-    width: 324,
-    height: 256,
+    width: HOVER_W,
+    height: HOVER_H,
     show: false,
     frame: false,
     transparent: true,
@@ -286,6 +287,9 @@ function createHoverWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   hoverWin.setAlwaysOnTop(true, 'screen-saver');
+  // 卡片纯展示，没有任何可点的东西：让鼠标事件穿透，否则它会挡住托盘图标，
+  // 点下去落在卡片上，面板打不开
+  hoverWin.setIgnoreMouseEvents(true);
   hoverWin.loadFile(path.join(ROOT, 'renderer', 'hover.html'));
   hoverWin.webContents.on('did-finish-load', () => {
     if (hoverPending) hoverWin.webContents.send('hover:data', hoverPending);
@@ -295,33 +299,94 @@ function createHoverWindow() {
   });
 }
 
-function hoverPosition() {
-  const pt = screen.getCursorScreenPoint();
-  const display = screen.getDisplayNearestPoint(pt);
-  const wa = display.workArea;
-  const w = 324;
-  const h = 256;
-  const gap = 10;
-  const atBottom = pt.y >= wa.y + wa.height - 6;
-  const atTop = pt.y <= wa.y + 6;
-  const atLeft = pt.x <= wa.x + 6;
-  const atRight = pt.x >= wa.x + wa.width - 6;
+// 悬停卡片尺寸，必须和 createHoverWindow 一致
+const HOVER_W = 324;
+const HOVER_H = 256;
+const HOVER_GAP = 10;
+// 任务栏没被 workArea 扣掉时（自动隐藏的任务栏、副屏任务栏）自己让出的高度
+const TASKBAR_FALLBACK = 48;
 
-  let x = Math.min(Math.max(pt.x - w + 60, wa.x + 8), wa.x + wa.width - w - 8);
-  let y = wa.y + wa.height - h - gap;
+// 卡片可以落在哪：左右取工作区，底边要落在任务栏上沿之上
+function hoverArea(pt) {
+  const display = screen.getDisplayNearestPoint(pt);
+  const bd = display.bounds;
+  const wa = display.workArea;
+  // 正常情况下 workArea 已经把任务栏扣掉了；一旦两者底边相同，说明这个屏的
+  // workArea 并没有扣任务栏（任务栏自动隐藏 / 副屏任务栏没注册 appbar），
+  // 此时按 workArea 贴底定位，卡片就会压住任务栏——正好盖住托盘图标，点不开面板。
+  const reserved = wa.y + wa.height >= bd.y + bd.height - 1;
+  return {
+    left: wa.x,
+    top: wa.y,
+    right: wa.x + wa.width,
+    bottom: reserved ? bd.y + bd.height - TASKBAR_FALLBACK : wa.y + wa.height,
+  };
+}
+
+function hoverPosition(at) {
+  const pt = at || screen.getCursorScreenPoint();
+  const area = hoverArea(pt);
+  const atTop = pt.y <= area.top + 6;
+  const atLeft = pt.x <= area.left + 6;
+  const atRight = pt.x >= area.right - 6;
+
+  // 默认：卡片整体放在光标左侧、底边贴住任务栏上沿。
+  // 以前是让卡片盖住光标（右边缘 = 光标 + 60），结果托盘图标被卡片压住，
+  // 鼠标点击落在卡片上，面板就点不开。
+  let x = Math.min(Math.max(pt.x - HOVER_W - HOVER_GAP, area.left + 8), area.right - HOVER_W - 8);
+  let y = area.bottom - HOVER_H - HOVER_GAP;
 
   if (atTop) {
-    y = wa.y + gap;
+    y = area.top + HOVER_GAP;
   } else if (atLeft) {
-    x = wa.x + gap;
-    y = Math.min(Math.max(pt.y - h / 2, wa.y + 8), wa.y + wa.height - h - 8);
+    x = area.left + HOVER_GAP;
+    y = Math.min(Math.max(pt.y - HOVER_H / 2, area.top + 8), area.bottom - HOVER_H - 8);
   } else if (atRight) {
-    x = wa.x + wa.width - w - gap;
-    y = Math.min(Math.max(pt.y - h / 2, wa.y + 8), wa.y + wa.height - h - 8);
-  } else if (!atBottom && pt.y < wa.y + wa.height / 2) {
-    y = Math.min(pt.y + gap, wa.y + wa.height - h - 8);
+    x = area.right - HOVER_W - HOVER_GAP;
+    y = Math.min(Math.max(pt.y - HOVER_H / 2, area.top + 8), area.bottom - HOVER_H - 8);
+  } else if (pt.y < area.top + (area.bottom - area.top) / 2) {
+    y = Math.min(pt.y + HOVER_GAP, area.bottom - HOVER_H - 8);
   }
-  return { x: Math.round(x), y: Math.round(y) };
+  return { x: Math.round(x), y: Math.round(y), pt, area };
+}
+
+// 悬停卡片的位置出问题时（压到任务栏、托盘点不开），这条日志能直接看出当时
+// 的 workArea / 窗口外框；只保留最近 30 次，平时不占地方
+function logHover(pos) {
+  try {
+    const file = path.join(app.getPath('userData'), 'hover.log');
+    const b = hoverWin.getBounds();
+    const line = [
+      new Date().toISOString().slice(11, 19),
+      `cursor=${pos.pt.x},${pos.pt.y}`,
+      `area=${pos.area.left},${pos.area.top},${pos.area.right},${pos.area.bottom}`,
+      `pos=${pos.x},${pos.y}`,
+      `win=${b.x},${b.y},${b.width}x${b.height}`,
+      `winBottom=${b.y + b.height}`,
+    ].join(' ');
+    let lines = [];
+    try {
+      lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+    } catch (e) {
+      /* 首次没有日志文件 */
+    }
+    lines.push(line);
+    fs.writeFileSync(file, `${lines.slice(-30).join('\n')}\n`);
+  } catch (e) {
+    /* 写日志失败不影响卡片 */
+  }
+}
+
+// 显示后再按真实外框校一次：万一窗口比 HOVER_H 高，位置算法是照常量算的，
+// 底边就会探进任务栏，这里把整窗往上推回去
+function clampHover() {
+  if (!hoverWin || hoverWin.isDestroyed()) return;
+  const b = hoverWin.getBounds();
+  const area = hoverArea({ x: b.x + Math.round(b.width / 2), y: b.y + Math.round(b.height / 2) });
+  let y = b.y;
+  if (b.y + b.height > area.bottom - HOVER_GAP + 0.5) y = area.bottom - HOVER_GAP - b.height;
+  if (y < area.top + 8) y = area.top + 8;
+  if (Math.round(y) !== b.y) hoverWin.setPosition(b.x, Math.round(y), false);
 }
 
 function showHover() {
@@ -329,12 +394,16 @@ function showHover() {
   if (!hoverWin) createHoverWindow();
   hoverPending = { weather: lastWeather, error: lastError, config: publicConfig() };
   hoverWin.webContents.send('hover:data', hoverPending);
-  const { x, y } = hoverPosition();
-  hoverWin.setPosition(x, y, false);
+  const pos = hoverPosition();
+  // 尺寸一并设定：窗口若被改过大小，只挪位置底边照样会探进任务栏
+  hoverWin.setBounds({ x: pos.x, y: pos.y, width: HOVER_W, height: HOVER_H }, false);
   setTimeout(() => {
     if (!hoverWin || hoverWin.isDestroyed()) return;
     hoverWin.showInactive();
+    hoverWin.setIgnoreMouseEvents(true);
     hoverWin.setAlwaysOnTop(true, 'screen-saver');
+    clampHover();
+    logHover(pos);
     // Windows 的原生托盘提示（即使文本为空）大约在悬停 1 秒后才冒出来，层级可能压过卡片；
     // 再抬一次窗口，把它盖在下面
     setTimeout(() => {
@@ -573,7 +642,31 @@ function registerIpc() {
         fs.mkdirSync(path.dirname(SHOT_PATH), { recursive: true });
         if (wantHover) {
           if (!hoverWin) createHoverWindow();
-          hoverWin.setPosition(120, 120, false);
+          // --shot-at=x,y 用指定光标位置试算悬停卡片坐标（没法真的把鼠标挪到托盘上，只能算）
+          const atArg = (process.argv.find((a) => a.startsWith('--shot-at=')) || '').slice(10);
+          if (atArg) {
+            const [ax, ay] = atArg.split(',').map(Number);
+            const disp = screen.getDisplayNearestPoint({ x: ax, y: ay });
+            const pos = hoverPosition({ x: ax, y: ay });
+            console.log('POS', JSON.stringify({
+              cursor: screen.getCursorScreenPoint(),
+              at: { x: ax, y: ay },
+              wa: disp.workArea,
+              bounds: disp.bounds,
+              pos,
+              bottom: pos.y + 256,
+              taskbarTop: disp.workArea.y + disp.workArea.height,
+            }));
+          }
+          const atArg2 = (process.argv.find((a) => a.startsWith('--shot-at=')) || '').slice(10);
+          if (atArg2) {
+            const [ax, ay] = atArg2.split(',').map(Number);
+            const p2 = hoverPosition({ x: ax, y: ay });
+            hoverWin.setBounds({ x: p2.x, y: p2.y, width: HOVER_W, height: HOVER_H }, false);
+            console.log('BOUNDS', JSON.stringify(hoverWin.getBounds()));
+          } else {
+            hoverWin.setPosition(120, 120, false);
+          }
           hoverPending = { weather: lastWeather, error: lastError, config: publicConfig() };
           if (hoverWin.webContents.isLoading()) {
             await new Promise((resolve) => hoverWin.webContents.once('did-finish-load', resolve));
@@ -592,6 +685,14 @@ function registerIpc() {
           }
           const img = await hoverWin.webContents.capturePage();
           fs.writeFileSync(SHOT_PATH.replace(/\.png$/, '-hover.png'), img.toPNG());
+          if (process.argv.includes('--shot-desktop')) {
+            const d = screen.getPrimaryDisplay();
+            const want = { width: Math.round(d.bounds.width * d.scaleFactor), height: Math.round(d.bounds.height * d.scaleFactor) };
+            const srcs = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: want });
+            const hit = srcs.find((x) => x.thumbnail.getSize().width === want.width) || srcs[0];
+            fs.writeFileSync(SHOT_PATH.replace(/\.png$/, '-desktop.png'), hit.thumbnail.toPNG());
+            console.log('SHOT_SAVED desktop');
+          }
           console.log('SHOT_SAVED hover');
         } else {
           if (process.argv.includes('--measure')) {

@@ -6,7 +6,7 @@
 
 整个项目是**用大模型 vibe coding 出来的**：需求用自然语言提，代码、托盘图标光栅器、打包发布脚本都由模型边写边跑边看截图迭代而成，详见文末「这个项目是怎么写出来的」。
 
-**下载**：[`NoMoreBoisterous-1.4.4-win64.zip`](https://github.com/YueyueGo/NoMoreBoisterous/releases/download/v1.4.4/NoMoreBoisterous-1.4.4-win64.zip)（绿色版，104MB）。解压到任意目录，双击 `今天能不能不下雨.exe` 即用——无需安装、无需管理员权限，关掉面板后驻留系统托盘。想开机自启就在设置里打开开关。
+**下载**：[`NoMoreBoisterous-1.4.5-win64.zip`](https://github.com/YueyueGo/NoMoreBoisterous/releases/download/v1.4.5/NoMoreBoisterous-1.4.5-win64.zip)（绿色版，104MB）。解压到任意目录，双击 `今天能不能不下雨.exe` 即用——无需安装、无需管理员权限，关掉面板后驻留系统托盘。想开机自启就在设置里打开开关。
 
 ![主界面](docs/main.png)
 
@@ -187,6 +187,10 @@ scripts/
   gen-icons.js       托盘图标预览图（人工校验用）
   release.py         用 git 凭据里的令牌创建 Release 并上传绿色版 zip
   crop-zoom.js       截图放大工具（按比例裁剪 + 最近邻放大，排查 UI 用）
+
+调试用参数：`--shot-at=x,y` 用指定光标位置试算悬停卡片坐标并打印（鼠标没法用脚本挪到托盘上，只能算），
+`--shot-desktop` 额外抓一张整屏图；每次弹出悬停卡片还会往 `%APPDATA%\NoMoreBoisterous\hover.log`
+写一行实际坐标（只留最近 30 行），压任务栏这类位置问题可以直接对着日志看。
 ```
 
 ## 实现要点
@@ -230,6 +234,12 @@ scripts/
 那一条对应的是「某个 exe 路径曾经注册过托盘图标」。开发期从 `dist10`、`dist11`… 各跑一次，Windows 就会各留一条记录，名字取自 exe 内嵌的产品名——本项目为绕过智能应用控制没有改写 exe 资源（改了签名就失效、会被直接拦截），所以显示的是 Electron 而不是「今天能不能不下雨」，图标本身是我们的。
 
 清理办法：`HKCU\Control Panel\NotifyIconSettings` 下每个子键都带 `ExecutablePath`，删掉路径已不存在的子键即可，删完重开设置页就干净了（v1.4.1 起应用在截图/取数调试模式下不再写开机自启项，也不会再把自启指到构建目录）。
+
+**悬停卡片压到任务栏、托盘图标点不动？**
+两个原因，v1.4.5 都已修：
+
+- **位置**：卡片原来是按 `workArea` 贴底摆的。正常情况下 `workArea` 已经把任务栏扣掉了，但任务栏自动隐藏、或者副屏任务栏没注册成 appbar 时，`workArea` 等于整块屏幕，卡片就会一路探到屏幕最底下，正好压在任务栏上。现在会先判断 `workArea` 到底扣没扣任务栏，没扣就自己让出 48px；窗口显示后还会按真实外框再校一次，底边始终留在任务栏上沿之上 10px。
+- **点击**：卡片原来故意盖住光标（右边缘 = 光标 + 60），托盘图标被压在卡片下面，点下去落在卡片上，面板自然打不开。现在卡片整体摆在光标左侧，并且对鼠标完全穿透（`setIgnoreMouseEvents`），点托盘图标、右键菜单都直接生效；打开面板时也会顺手把卡片收掉。
 
 ## 这个项目是怎么写出来的
 
