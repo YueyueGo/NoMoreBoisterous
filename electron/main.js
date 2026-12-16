@@ -377,41 +377,59 @@ function logHover(pos) {
   }
 }
 
-// 显示后再按真实外框校一次：万一窗口比 HOVER_H 高，位置算法是照常量算的，
-// 底边就会探进任务栏，这里把整窗往上推回去
-function clampHover() {
+// 按真实外框把窗口收回工作区（底边留在任务栏上沿之上 HOVER_GAP，右缘不越界）。
+// 必须在显示之前做：Windows 按物理像素取整，324×256 在 125% 缩放下实际外框是
+// 325×257，如果先显示再按真实外框 setPosition，窗口会在屏幕上跳 1px——就是
+// 「卡片刚出现闪一下」的来源。这里趁窗口还藏着，挪到位为止。
+function fitHover(pos) {
   if (!hoverWin || hoverWin.isDestroyed()) return;
-  const b = hoverWin.getBounds();
-  const area = hoverArea({ x: b.x + Math.round(b.width / 2), y: b.y + Math.round(b.height / 2) });
-  let y = b.y;
-  if (b.y + b.height > area.bottom - HOVER_GAP + 0.5) y = area.bottom - HOVER_GAP - b.height;
-  if (y < area.top + 8) y = area.top + 8;
-  if (Math.round(y) !== b.y) hoverWin.setPosition(b.x, Math.round(y), false);
+  const area = pos.area;
+  hoverWin.setBounds({ x: pos.x, y: pos.y, width: HOVER_W, height: HOVER_H }, false);
+  for (let i = 0; i < 3; i++) {
+    const b = hoverWin.getBounds();
+    let x = b.x;
+    let y = b.y;
+    if (x + b.width > area.right - 8) x = area.right - 8 - b.width;
+    if (y + b.height > area.bottom - HOVER_GAP) y = area.bottom - HOVER_GAP - b.height;
+    if (x < area.left + 8) x = area.left + 8;
+    if (y < area.top + 8) y = area.top + 8;
+    x = Math.round(x);
+    y = Math.round(y);
+    if (x === b.x && y === b.y) break;
+    hoverWin.setPosition(x, y, false);
+  }
 }
 
 function showHover() {
   if (!store.config.tray.hoverPanel) return;
   if (!hoverWin) createHoverWindow();
   hoverPending = { weather: lastWeather, error: lastError, config: publicConfig() };
-  hoverWin.webContents.send('hover:data', hoverPending);
   const pos = hoverPosition();
-  // 尺寸一并设定：窗口若被改过大小，只挪位置底边照样会探进任务栏
-  hoverWin.setBounds({ x: pos.x, y: pos.y, width: HOVER_W, height: HOVER_H }, false);
-  setTimeout(() => {
-    if (!hoverWin || hoverWin.isDestroyed()) return;
-    hoverWin.showInactive();
-    hoverWin.setIgnoreMouseEvents(true);
-    hoverWin.setAlwaysOnTop(true, 'screen-saver');
-    clampHover();
+
+  // 显示前一次性把状态摆好：定位、数据、鼠标穿透。显示之后不再调用
+  // setBounds / setPosition / setAlwaysOnTop / setIgnoreMouseEvents——透明置顶窗口
+  // 每被改一次窗口状态都会重新合成或挪动，表现就是卡片刚冒出来闪一下。
+  // （v1.4.4 那个「显示 0.9 秒后再抬一次置顶」是为原生空 tooltip 兜底的，
+  // 现在托盘图标压根不带 tooltip 了，它只会造成闪动，已删。）
+  const reveal = () => {
+    if (!hoverWin || hoverWin.isDestroyed() || !store.config.tray.hoverPanel) return;
+    hoverWin.webContents.send('hover:data', hoverPending);
+    fitHover(pos);
+    if (!hoverWin.isVisible()) {
+      hoverWin.setIgnoreMouseEvents(true);
+      hoverWin.showInactive();
+    }
     logHover(pos);
-    // Windows 的原生托盘提示（即使文本为空）大约在悬停 1 秒后才冒出来，层级可能压过卡片；
-    // 再抬一次窗口，把它盖在下面
-    setTimeout(() => {
-      if (hoverWin && !hoverWin.isDestroyed() && hoverWin.isVisible()) {
-        hoverWin.setAlwaysOnTop(true, 'screen-saver');
-      }
-    }, 900);
-  }, 20);
+  };
+
+  if (hoverWin.webContents.isLoading()) {
+    // 首次悬停：等页面加载完、数据送到再显示，避免先露出一帧空白/旧内容
+    hoverWin.webContents.once('did-finish-load', () => setTimeout(reveal, 30));
+    return;
+  }
+  // 先发数据，等渲染进程把新内容画上去再显示
+  hoverWin.webContents.send('hover:data', hoverPending);
+  setTimeout(reveal, 20);
 }
 
 function hideHover() {
@@ -662,7 +680,7 @@ function registerIpc() {
           if (atArg2) {
             const [ax, ay] = atArg2.split(',').map(Number);
             const p2 = hoverPosition({ x: ax, y: ay });
-            hoverWin.setBounds({ x: p2.x, y: p2.y, width: HOVER_W, height: HOVER_H }, false);
+            fitHover(p2);
             console.log('BOUNDS', JSON.stringify(hoverWin.getBounds()));
           } else {
             hoverWin.setPosition(120, 120, false);

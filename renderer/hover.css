@@ -34,12 +34,9 @@ body { padding: 12px; }
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  animation: hvIn 0.18s ease-out both;
-}
-
-@keyframes hvIn {
-  from { opacity: 0; transform: translateY(6px) scale(0.98); }
-  to { opacity: 1; transform: none; }
+  /* 不要入场动画：卡片窗口平时藏着、悬停时才显示，这段动画只在窗口首次加载时
+     播一次，之后每次悬停都是直接出现——第一次「淡入上浮」、后面「直接出现」，
+     反而像闪了一下。统一成直接显示。 */
 }
 
 .hv-glow {
