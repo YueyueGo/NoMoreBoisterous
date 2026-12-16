@@ -59,6 +59,8 @@ let lastError = null;
 let trayIconKey = '';
 let trayImage = null;
 let hoverHideTimer = null;
+let hoverOnScreen = false; // 悬停卡片逻辑上是否在屏幕上（窗口本身始终是 shown，平时停在屏幕外）
+let hoverPrimed = false; // 是否已完成「停放」：显示过一次，之后只挪位置、不再 hide/show
 let trayHasTip = false; // 托盘图标当前是否带着 tooltip（Win11 上无法清空，只能重建）
 let hoverShowTimer = null;
 let hoverPending = null;
@@ -294,8 +296,17 @@ function createHoverWindow() {
   hoverWin.webContents.on('did-finish-load', () => {
     if (hoverPending) hoverWin.webContents.send('hover:data', hoverPending);
   });
+  // 首次绘制完成后就把窗口「停放」到屏幕外并一直保持 shown。
+  // Windows 对透明无边框窗口每次 hide→show 都会播一段约 300ms 的淡入，
+  // 这是「第一次正常、之后每次悬停都闪一下」的根源；所以卡片显隐只用挪位置实现，
+  // 绝不调用 hide()/show()（截图模式除外）。
+  hoverWin.once('ready-to-show', () => {
+    if (!SHOT_MODE) primeHover();
+  });
   hoverWin.on('closed', () => {
     hoverWin = null;
+    hoverOnScreen = false;
+    hoverPrimed = false;
   });
 }
 
@@ -303,6 +314,8 @@ function createHoverWindow() {
 const HOVER_W = 324;
 const HOVER_H = 256;
 const HOVER_GAP = 10;
+// 停放坐标：所有显示器之外（Windows 允许的最小窗口坐标），肉眼不可见
+const HOVER_PARK = -32000;
 // 任务栏没被 workArea 扣掉时（自动隐藏的任务栏、副屏任务栏）自己让出的高度
 const TASKBAR_FALLBACK = 48;
 
@@ -377,10 +390,19 @@ function logHover(pos) {
   }
 }
 
-// 按真实外框把窗口收回工作区（底边留在任务栏上沿之上 HOVER_GAP，右缘不越界）。
-// 必须在显示之前做：Windows 按物理像素取整，324×256 在 125% 缩放下实际外框是
-// 325×257，如果先显示再按真实外框 setPosition，窗口会在屏幕上跳 1px——就是
-// 「卡片刚出现闪一下」的来源。这里趁窗口还藏着，挪到位为止。
+// 完成「停放」：窗口显示一次在屏幕外，之后只靠挪位置显隐。
+// 必须先 show 再挪：如果先摆到屏幕上再 show，Windows 会对这次 show 播淡入。
+function primeHover() {
+  if (!hoverWin || hoverWin.isDestroyed() || hoverPrimed) return;
+  hoverPrimed = true;
+  hoverWin.setIgnoreMouseEvents(true);
+  hoverWin.setBounds({ x: HOVER_PARK, y: HOVER_PARK, width: HOVER_W, height: HOVER_H }, false);
+  hoverWin.showInactive();
+}
+
+// 按真实外框把窗口挪到工作区内（底边留在任务栏上沿之上 HOVER_GAP，右缘不越界）。
+// Windows 按物理像素取整，324×256 在 125% 缩放下实际外框是 325×257，
+// 直接按常量算的位置会多探出 1px，这里读回真实外框再校正。
 function fitHover(pos) {
   if (!hoverWin || hoverWin.isDestroyed()) return;
   const area = pos.area;
@@ -406,19 +428,15 @@ function showHover() {
   hoverPending = { weather: lastWeather, error: lastError, config: publicConfig() };
   const pos = hoverPosition();
 
-  // 显示前一次性把状态摆好：定位、数据、鼠标穿透。显示之后不再调用
-  // setBounds / setPosition / setAlwaysOnTop / setIgnoreMouseEvents——透明置顶窗口
-  // 每被改一次窗口状态都会重新合成或挪动，表现就是卡片刚冒出来闪一下。
-  // （v1.4.4 那个「显示 0.9 秒后再抬一次置顶」是为原生空 tooltip 兜底的，
-  // 现在托盘图标压根不带 tooltip 了，它只会造成闪动，已删。）
+  // 卡片显隐只靠「屏幕外停放 ↔ 挪到目标位置」：不再 hide()/show()，也不再改
+  // 置顶/穿透状态——透明置顶窗口每次改状态都会重新合成，每次 hide→show 还会被
+  // Windows 淡入一次，那正是「后续每次悬停闪一下」的原因。
   const reveal = () => {
     if (!hoverWin || hoverWin.isDestroyed() || !store.config.tray.hoverPanel) return;
     hoverWin.webContents.send('hover:data', hoverPending);
+    if (!hoverPrimed) primeHover(); // 兜底：ready-to-show 还没来
     fitHover(pos);
-    if (!hoverWin.isVisible()) {
-      hoverWin.setIgnoreMouseEvents(true);
-      hoverWin.showInactive();
-    }
+    hoverOnScreen = true;
     logHover(pos);
   };
 
@@ -433,7 +451,10 @@ function showHover() {
 }
 
 function hideHover() {
-  if (hoverWin && !hoverWin.isDestroyed() && hoverWin.isVisible()) hoverWin.hide();
+  if (!hoverWin || hoverWin.isDestroyed() || !hoverOnScreen) return;
+  hoverOnScreen = false;
+  // 不 hide()：挪回屏幕外停放，下次出现时不需要 show，就不会被系统淡入
+  hoverWin.setBounds({ x: HOVER_PARK, y: HOVER_PARK, width: HOVER_W, height: HOVER_H }, false);
 }
 
 /* ------------------------------ 托盘 ------------------------------ */
