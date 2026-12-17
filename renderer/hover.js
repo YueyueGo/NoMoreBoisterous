@@ -35,6 +35,9 @@ function render(payload) {
   const err = payload && payload.error;
   const hv = $('hv');
 
+  // 天气网链接跟随当前城市（主进程按城市名解析好传过来）
+  if (payload && payload.siteUrl) $('hvLink').href = payload.siteUrl;
+
   if (!w) {
     $('hvLoc').textContent = '今天能不能不下雨';
     $('hvIcon').innerHTML = WeatherIcons.build('CLOUDY', { size: 56 });
@@ -93,3 +96,14 @@ function render(payload) {
 }
 
 cw.on('hover:data', render);
+
+// 卡片平时鼠标穿透，只有鼠标移到链接上时才让主进程把窗口临时切成可点击
+const hvLink = $('hvLink');
+hvLink.addEventListener('mouseenter', () => cw.hoverInteractive(true));
+hvLink.addEventListener('mouseleave', () => cw.hoverInteractive(false));
+hvLink.addEventListener('click', (e) => {
+  e.preventDefault();
+  cw.hoverInteractive(false);
+  cw.openExternal(hvLink.href);
+});
+document.addEventListener('mouseleave', () => cw.hoverInteractive(false));

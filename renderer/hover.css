@@ -90,9 +90,22 @@ body { padding: 12px; }
 
 .hv-foot {
   display: flex; justify-content: space-between; align-items: center; flex: 0 0 auto;
+  gap: 8px;
   margin-top: auto; padding-top: 8px;
   font-size: 10px; color: rgba(234, 241, 251, 0.42);
 }
+.hv-foot #hvRange { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hv-foot-r { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.hv-link {
+  color: rgba(160, 200, 255, 0.8);
+  text-decoration: none;
+  white-space: nowrap;
+  padding: 3px 5px; margin: -3px -5px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+.hv-link:hover { color: #cfe2ff; background: rgba(106, 169, 255, 0.16); }
 
 .hv-rain {
   display: flex; align-items: center; gap: 5px; flex: 0 0 auto;

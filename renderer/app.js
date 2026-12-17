@@ -73,6 +73,16 @@ function renderHeader() {
 
   const src = $('srcName');
   src.textContent = w && w.providerName ? `数据来源 · ${w.providerName}` : '';
+  updateSiteLink();
+}
+
+// 状态栏「中国天气网」链接：跟随当前城市（主进程按城市名解析好返回）
+function updateSiteLink() {
+  cw.siteUrl()
+    .then((url) => {
+      if (url) $('siteLink').href = url;
+    })
+    .catch(() => {});
 }
 
 /* ---------------------------- 渲染：当前天气 ---------------------------- */

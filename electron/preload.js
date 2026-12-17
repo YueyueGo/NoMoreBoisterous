@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('cw', {
   minimizeWindow: () => ipcRenderer.send('window:minimize'),
   quit: () => ipcRenderer.send('app:quit'),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
+  siteUrl: () => ipcRenderer.invoke('app:site-url'),
+  hoverInteractive: (on) => ipcRenderer.send('hover:interactive', !!on),
   uiReady: () => ipcRenderer.send('ui:ready'),
   on: (channel, cb) => {
     if (!LISTEN_CHANNELS.has(channel)) return () => {};

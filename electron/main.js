@@ -7,6 +7,7 @@ const fs = require('fs');
 
 const { Store } = require('./store');
 const { renderTrayIcon } = require('./lib/tray-icon');
+const { pageUrl: weatherPageUrl } = require('./lib/weather-site');
 const { fetchWeather, searchCities, detectLocationByIP } = require('./providers');
 
 const APP_NAME = '今天能不能不下雨';
@@ -61,6 +62,7 @@ let trayImage = null;
 let hoverHideTimer = null;
 let hoverOnScreen = false; // 悬停卡片逻辑上是否在屏幕上（窗口本身始终是 shown，平时停在屏幕外）
 let hoverPrimed = false; // 是否已完成「停放」：显示过一次，之后只挪位置、不再 hide/show
+let hoverInteractive = false; // 鼠标是否正停在卡片的链接上（此时窗口不再穿透，可以点击）
 let trayHasTip = false; // 托盘图标当前是否带着 tooltip（Win11 上无法清空，只能重建）
 let hoverShowTimer = null;
 let hoverPending = null;
@@ -289,9 +291,10 @@ function createHoverWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   hoverWin.setAlwaysOnTop(true, 'screen-saver');
-  // 卡片纯展示，没有任何可点的东西：让鼠标事件穿透，否则它会挡住托盘图标，
-  // 点下去落在卡片上，面板打不开
-  hoverWin.setIgnoreMouseEvents(true);
+  // 卡片平时整块鼠标穿透（否则会挡住托盘图标，点下去落在卡片上，面板打不开）；
+  // 带 forward 让鼠标在卡片上移动时仍把 mousemove 转发给页面——页面据此发现
+  // 鼠标移到了「中国天气网」链接上，再通知主进程把窗口临时切成可点击。
+  setHoverPassthrough(true);
   hoverWin.loadFile(path.join(ROOT, 'renderer', 'hover.html'));
   hoverWin.webContents.on('did-finish-load', () => {
     if (hoverPending) hoverWin.webContents.send('hover:data', hoverPending);
@@ -307,7 +310,31 @@ function createHoverWindow() {
     hoverWin = null;
     hoverOnScreen = false;
     hoverPrimed = false;
+    hoverInteractive = false;
   });
+}
+
+// 当前城市在中国天气网上的 40 天预报页；解析不到时退回默认页（见 lib/weather-site）
+function weatherSiteUrl() {
+  const loc = (store && store.config && store.config.location) || (lastWeather && lastWeather.location) || {};
+  return weatherPageUrl(loc);
+}
+
+// 鼠标是否停在悬停卡片窗口里（用于：鼠标从托盘移向卡片去点链接时，别把卡片藏掉）
+function cursorInHover() {
+  if (!hoverWin || hoverWin.isDestroyed() || !hoverOnScreen) return false;
+  const pt = screen.getCursorScreenPoint();
+  const b = hoverWin.getBounds();
+  return pt.x >= b.x && pt.x < b.x + b.width && pt.y >= b.y && pt.y < b.y + b.height;
+}
+
+// on=true：整窗鼠标穿透，但转发 mousemove（卡片平时状态）
+// on=false：正常接收鼠标事件（鼠标正停在链接上，准备点击）
+function setHoverPassthrough(on) {
+  if (!hoverWin || hoverWin.isDestroyed()) return;
+  hoverInteractive = !on;
+  if (on) hoverWin.setIgnoreMouseEvents(true, { forward: true });
+  else hoverWin.setIgnoreMouseEvents(false);
 }
 
 // 悬停卡片尺寸，必须和 createHoverWindow 一致
@@ -395,7 +422,7 @@ function logHover(pos) {
 function primeHover() {
   if (!hoverWin || hoverWin.isDestroyed() || hoverPrimed) return;
   hoverPrimed = true;
-  hoverWin.setIgnoreMouseEvents(true);
+  setHoverPassthrough(true);
   hoverWin.setBounds({ x: HOVER_PARK, y: HOVER_PARK, width: HOVER_W, height: HOVER_H }, false);
   hoverWin.showInactive();
 }
@@ -425,7 +452,7 @@ function fitHover(pos) {
 function showHover() {
   if (!store.config.tray.hoverPanel) return;
   if (!hoverWin) createHoverWindow();
-  hoverPending = { weather: lastWeather, error: lastError, config: publicConfig() };
+  hoverPending = { weather: lastWeather, error: lastError, config: publicConfig(), siteUrl: weatherSiteUrl() };
   const pos = hoverPosition();
 
   // 卡片显隐只靠「屏幕外停放 ↔ 挪到目标位置」：不再 hide()/show()，也不再改
@@ -453,8 +480,24 @@ function showHover() {
 function hideHover() {
   if (!hoverWin || hoverWin.isDestroyed() || !hoverOnScreen) return;
   hoverOnScreen = false;
+  clearTimeout(hoverHideTimer);
+  setHoverPassthrough(true); // 下次出现时仍是穿透状态
   // 不 hide()：挪回屏幕外停放，下次出现时不需要 show，就不会被系统淡入
   hoverWin.setBounds({ x: HOVER_PARK, y: HOVER_PARK, width: HOVER_W, height: HOVER_H }, false);
+}
+
+// 延迟隐藏卡片；到点时如果鼠标已经移到卡片上（比如去点「中国天气网」链接），
+// 就继续留着并稍后再看——鼠标一旦离开卡片（也没回托盘）就藏掉
+function scheduleHoverHide(delay) {
+  clearTimeout(hoverHideTimer);
+  hoverHideTimer = setTimeout(() => {
+    if (!hoverOnScreen) return;
+    if (cursorInHover()) {
+      scheduleHoverHide(180);
+      return;
+    }
+    hideHover();
+  }, delay);
 }
 
 /* ------------------------------ 托盘 ------------------------------ */
@@ -520,7 +563,9 @@ function createTray(withTip) {
   tray.on('mouse-leave', () => {
     clearTimeout(hoverShowTimer);
     clearTimeout(hoverHideTimer);
-    hoverHideTimer = setTimeout(hideHover, 420);
+    // 不直接 hideHover：鼠标可能是从托盘移向卡片去点里面的链接，
+    // 到点时若停在卡片上就继续留着（见 scheduleHoverHide）
+    scheduleHoverHide(420);
   });
   tray.on('double-click', () => showPanel());
 }
@@ -585,7 +630,22 @@ function registerIpc() {
     version: app.getVersion(),
     appName: APP_NAME,
     trayMode: store.config.tray.mode,
+    siteUrl: weatherSiteUrl(),
   }));
+
+  // 主页面 / 悬停卡片上的「中国天气网」链接地址（随当前城市变化）
+  ipcMain.handle('app:site-url', () => weatherSiteUrl());
+
+  // 悬停卡片里的链接：鼠标移到链接上时页面发 true，窗口临时取消穿透才能点击；
+  // 移开链接发 false，恢复穿透，卡片继续不挡托盘
+  ipcMain.on('hover:interactive', (e, on) => {
+    if (!hoverWin || hoverWin.isDestroyed() || e.sender !== hoverWin.webContents) return;
+    if (!hoverOnScreen) return;
+    setHoverPassthrough(!on);
+    // 不管鼠标在不在链接上，都留一个看门狗：鼠标还在卡片里就一直续期，
+    // 一旦离开卡片（哪怕页面没来得及发 mouseleave）也会把卡片收起来并恢复穿透
+    scheduleHoverHide(on ? 400 : 220);
+  });
 
   ipcMain.handle('weather:refresh', () => refresh());
 
@@ -706,7 +766,7 @@ function registerIpc() {
           } else {
             hoverWin.setPosition(120, 120, false);
           }
-          hoverPending = { weather: lastWeather, error: lastError, config: publicConfig() };
+          hoverPending = { weather: lastWeather, error: lastError, config: publicConfig(), siteUrl: weatherSiteUrl() };
           if (hoverWin.webContents.isLoading()) {
             await new Promise((resolve) => hoverWin.webContents.once('did-finish-load', resolve));
           }
@@ -778,6 +838,8 @@ function registerIpc() {
 
   ipcMain.handle('app:open-external', (e, url) => {
     if (/^https?:\/\//i.test(String(url))) shell.openExternal(url);
+    // 从悬停卡片点的链接：打开浏览器后把卡片收起来
+    if (hoverWin && !hoverWin.isDestroyed() && e.sender === hoverWin.webContents) hideHover();
   });
 
   ipcMain.handle('dialog:message', async (e, opts) => {
