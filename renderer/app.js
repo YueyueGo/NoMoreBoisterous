@@ -71,8 +71,10 @@ function renderHeader() {
   if (w) parts.push(`${fmtTime(w.updatedAt)} 更新`);
   $('locSub').textContent = parts.join(' · ') || '—';
 
-  const src = $('srcName');
-  src.textContent = w && w.providerName ? `数据来源 · ${w.providerName}` : '';
+  // 7 天预报卡片右上角的来源：彩云融合时显示「彩云天气 + Open-Meteo」
+  const src = $('daysSrc');
+  const dailySrc = w && (w.dailyProviderName || w.providerName);
+  src.textContent = dailySrc ? `数据来源 · ${dailySrc}` : '';
   updateSiteLink();
 }
 
@@ -407,6 +409,8 @@ function renderDays() {
   const minAll = Math.min(...list.map((d) => d.min));
   const maxAll = Math.max(...list.map((d) => d.max));
   const span = Math.max(1, maxAll - minAll);
+  const fallbackSrc = (state.weather && state.weather.providerName) || '';
+  const daySrc = (d) => (d.source === 'caiyun' ? '彩云天气' : d.source === 'openmeteo' ? 'Open-Meteo' : fallbackSrc);
 
   box.innerHTML = list
     .map((d, i) => {
@@ -414,7 +418,7 @@ function renderDays() {
       const name = i === 0 ? '今天' : i === 1 ? '明天' : WEEK[date.getDay()];
       const left = ((d.min - minAll) / span) * 100;
       const width = Math.max(8, ((d.max - d.min) / span) * 100);
-      return `<div class="day-row ${i === 0 ? 'today' : ''}">
+      return `<div class="day-row ${i === 0 ? 'today' : ''}" title="数据来源：${daySrc(d)}">
         <div class="day-name">${name}</div>
         <div class="day-ic">${WeatherIcons.build(d.code, { size: 26 })}</div>
         <div class="day-bar"><div class="day-fill" style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%"></div></div>

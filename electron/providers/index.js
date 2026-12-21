@@ -1,7 +1,7 @@
 'use strict';
 // 数据源调度 + 城市搜索 + IP 定位
 const { fetchCaiyun } = require('./caiyun');
-const { fetchOpenMeteo } = require('./openmeteo');
+const { fetchOpenMeteo, fetchOpenMeteoDaily } = require('./openmeteo');
 const { getJSON } = require('./util');
 
 // 离线城市表（搜索接口不可用时的兜底）
@@ -104,10 +104,45 @@ async function detectLocationByIP() {
   return null;
 }
 
+// 彩云免费版每日预报只有 3 天：前 3 天用彩云，第 4–7 天用 Open-Meteo 补齐。
+// 按日期对齐（彩云日期带时区，如 2026-12-03T00:00+08:00，统一取前 10 位比较），
+// 只取比彩云最后一天更晚的日期，最多凑满 7 天。
+function mergeDaily(caiyunDays, openMeteoDays) {
+  const keyOf = (d) => String((d && d.date) || '').slice(0, 10);
+  const head = (Array.isArray(caiyunDays) ? caiyunDays : []).slice(0, 3).map((d) => ({ ...d, source: 'caiyun' }));
+  const seen = new Set(head.map(keyOf));
+  const lastKey = head.length ? keyOf(head[head.length - 1]) : '';
+  const tail = [];
+  for (const d of Array.isArray(openMeteoDays) ? openMeteoDays : []) {
+    const key = keyOf(d);
+    if (!key || seen.has(key)) continue;
+    if (lastKey && key <= lastKey) continue;
+    tail.push({ ...d, source: 'openmeteo' });
+    if (head.length + tail.length >= 7) break;
+  }
+  return [...head, ...tail];
+}
+
 async function fetchWeather(source, location) {
   const type = source && source.type ? source.type : 'openmeteo';
   if (type === 'openmeteo') return fetchOpenMeteo({ location });
-  return fetchCaiyun({ token: source.token, baseUrl: source.baseUrl, location });
+
+  // 彩云 + Open-Meteo 融合：实时/小时/分钟级/前 3 天来自彩云，第 4–7 天来自 Open-Meteo。
+  // 两边并行请求；Open-Meteo 失败不影响彩云主数据，只是 7 天预报退化为 3 天。
+  const [cyRes, omRes] = await Promise.allSettled([
+    fetchCaiyun({ token: source.token, baseUrl: source.baseUrl, location }),
+    fetchOpenMeteoDaily({ location }),
+  ]);
+  if (cyRes.status === 'rejected') throw cyRes.reason;
+  const weather = cyRes.value;
+  if (omRes.status === 'fulfilled' && Array.isArray(omRes.value) && omRes.value.length) {
+    const merged = mergeDaily(weather.daily, omRes.value);
+    if (merged.some((d) => d.source === 'openmeteo')) {
+      weather.daily = merged;
+      weather.dailyProviderName = '彩云天气 + Open-Meteo';
+    }
+  }
+  return weather;
 }
 
-module.exports = { fetchWeather, searchCities, detectLocationByIP, BUILTIN };
+module.exports = { fetchWeather, searchCities, detectLocationByIP, BUILTIN, mergeDaily };

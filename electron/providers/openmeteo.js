@@ -24,13 +24,53 @@ function wmoCode(c, isDay = true) {
 
 const r1 = (n) => (Number.isFinite(Number(n)) ? Math.round(Number(n) * 10) / 10 : null);
 
+const DAILY_FIELDS = 'weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max,wind_speed_10m_max,uv_index_max';
+
+// 把 Open-Meteo 的 daily 对象映射成统一的每日预报数组（和彩云的 daily 同一套字段）
+function mapOpenMeteoDaily(daily) {
+  const days = [];
+  if (!daily || !Array.isArray(daily.time)) return days;
+  for (let i = 0; i < daily.time.length && days.length < 7; i++) {
+    const dCode = wmoCode(daily.weather_code ? daily.weather_code[i] : 3, true);
+    days.push({
+      date: daily.time[i],
+      code: dCode,
+      text: codeText(dCode),
+      max: r1(daily.temperature_2m_max ? daily.temperature_2m_max[i] : null),
+      min: r1(daily.temperature_2m_min ? daily.temperature_2m_min[i] : null),
+      pop: daily.precipitation_probability_max ? Math.round(daily.precipitation_probability_max[i] || 0) : 0,
+      precip: null,
+      windMax: daily.wind_speed_10m_max ? r1(daily.wind_speed_10m_max[i]) : null,
+      aqiMax: null,
+      uvMax: daily.uv_index_max ? Number(daily.uv_index_max[i]) : null,
+      sunrise: daily.sunrise ? daily.sunrise[i] : null,
+      sunset: daily.sunset ? daily.sunset[i] : null,
+    });
+  }
+  return days;
+}
+
+// 只取 7 天每日预报（给彩云融合补第 4–7 天用，不拉实时/小时/空气质量）
+async function fetchOpenMeteoDaily({ location }) {
+  const q = new URLSearchParams({
+    latitude: String(location.lat),
+    longitude: String(location.lon),
+    daily: DAILY_FIELDS,
+    timezone: 'auto',
+    forecast_days: '7',
+    wind_speed_unit: 'kmh',
+  });
+  const data = await getJSON(`https://api.open-meteo.com/v1/forecast?${q.toString()}`, { timeout: 8000 });
+  return mapOpenMeteoDaily(data && data.daily);
+}
+
 async function fetchOpenMeteo({ location }) {
   const q = new URLSearchParams({
     latitude: String(location.lat),
     longitude: String(location.lon),
     current: 'temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,visibility',
     hourly: 'temperature_2m,weather_code,precipitation_probability,precipitation,is_day,wind_speed_10m,relative_humidity_2m',
-    daily: 'weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max,wind_speed_10m_max,uv_index_max',
+    daily: DAILY_FIELDS,
     timezone: 'auto',
     forecast_days: '7',
     wind_speed_unit: 'kmh',
@@ -105,26 +145,7 @@ async function fetchOpenMeteo({ location }) {
     }
   }
 
-  const days = [];
-  if (Array.isArray(daily.time)) {
-    for (let i = 0; i < daily.time.length && days.length < 7; i++) {
-      const dCode = wmoCode(daily.weather_code ? daily.weather_code[i] : 3, true);
-      days.push({
-        date: daily.time[i],
-        code: dCode,
-        text: codeText(dCode),
-        max: r1(daily.temperature_2m_max ? daily.temperature_2m_max[i] : null),
-        min: r1(daily.temperature_2m_min ? daily.temperature_2m_min[i] : null),
-        pop: daily.precipitation_probability_max ? Math.round(daily.precipitation_probability_max[i] || 0) : 0,
-        precip: null,
-        windMax: daily.wind_speed_10m_max ? r1(daily.wind_speed_10m_max[i]) : null,
-        aqiMax: null,
-        uvMax: daily.uv_index_max ? Number(daily.uv_index_max[i]) : null,
-        sunrise: daily.sunrise ? daily.sunrise[i] : null,
-        sunset: daily.sunset ? daily.sunset[i] : null,
-      });
-    }
-  }
+  const days = mapOpenMeteoDaily(daily);
 
   return {
     provider: 'openmeteo',
@@ -141,4 +162,4 @@ async function fetchOpenMeteo({ location }) {
   };
 }
 
-module.exports = { fetchOpenMeteo, wmoCode };
+module.exports = { fetchOpenMeteo, fetchOpenMeteoDaily, mapOpenMeteoDaily, wmoCode };
