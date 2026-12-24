@@ -534,13 +534,8 @@ body { padding: 0; }
 
 .precip-pan {
   flex: 1 1 auto; min-height: 0; min-width: 0; max-width: 100%;
-  overflow-x: auto; overflow-y: hidden;
-  scrollbar-width: none;
-  cursor: grab;
-  -webkit-app-region: no-drag;
+  overflow: hidden;
 }
-.precip-pan::-webkit-scrollbar { display: none; }
-.precip-pan.dragging { cursor: grabbing; }
 .precip-inner { height: 100%; display: flex; flex-direction: column; }
 
 .precip-bars {

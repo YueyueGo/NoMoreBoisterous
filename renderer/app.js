@@ -296,7 +296,6 @@ function renderChart() {
 
   const tip = $('chartTip');
   overlay.addEventListener('mousemove', (e) => {
-    if (pan.classList.contains('dragging')) return;
     const rect = svg.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     let idx = 0;
@@ -318,8 +317,7 @@ function renderChart() {
     tip.innerHTML = `<div class="t-time">${String(new Date(it.time).getHours()).padStart(2, '0')}:00 · ${it.text || ''}</div>
       <div class="t-main">${fmtTemp(it.temp)}　${Number(it.precip) > 0 ? '降水 ' + it.precip + 'mm' : (it.pop != null ? '降水概率 ' + it.pop + '%' : '无降水')}</div>`;
     const tw = 128;
-    const tipX = p.x - pan.scrollLeft; // tip 相对外层容器定位，需要减去滚动偏移
-    tip.style.left = `${Math.min(Math.max(tipX, tw / 2 + 4), wrap.clientWidth - tw / 2 - 4)}px`;
+    tip.style.left = `${Math.min(Math.max(p.x, tw / 2 + 4), wrap.clientWidth - tw / 2 - 4)}px`;
     tip.style.top = `${Math.max(p.y - 12, 40)}px`;
     tip.classList.add('show');
   });
@@ -348,42 +346,6 @@ function smoothPath(pts) {
     d += ` C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
   }
   return d;
-}
-
-/* ---------------------------- 横向拖动 ---------------------------- */
-
-function enableDragPan(el) {
-  if (!el) return;
-  let down = false;
-  let moved = false;
-  let startX = 0;
-  let startLeft = 0;
-
-  el.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    down = true;
-    moved = false;
-    startX = e.clientX;
-    startLeft = el.scrollLeft;
-  });
-
-  el.addEventListener('pointermove', (e) => {
-    if (!down) return;
-    const dx = e.clientX - startX;
-    if (!moved && Math.abs(dx) < 4) return; // 4px 内当作点击，避免误触发拖动
-    moved = true;
-    el.classList.add('dragging');
-    el.scrollLeft = startLeft - dx;
-  });
-
-  const end = () => {
-    down = false;
-    moved = false;
-    el.classList.remove('dragging');
-  };
-  el.addEventListener('pointerup', end);
-  el.addEventListener('pointercancel', end);
-  el.addEventListener('pointerleave', end);
 }
 
 /* ---------------------------- 渲染：7 天 ---------------------------- */
@@ -441,7 +403,6 @@ function renderPrecip() {
   const axis = $('precipAxis');
   const list = w && w.hourly ? w.hourly.slice(0, 24) : [];
 
-  const pan = $('precipPan');
   const inner = $('precipInner');
 
   if (!list.length) {
@@ -460,8 +421,8 @@ function renderPrecip() {
   const total = values.reduce((a, b) => a + b, 0);
   const isDry = total <= 0.05;
 
-  // 有降水时按时宽铺开（可左右拖动）；无降水时铺满容器，让空状态提示居中
-  inner.style.width = isDry ? '100%' : `${Math.max(pan.clientWidth, list.length * 34)}px`;
+  // 24 小时降水柱也直接铺满容器宽度，不横向滚动
+  inner.style.width = '100%';
 
   bars.classList.toggle('dry', isDry);
   bars.innerHTML =
@@ -858,7 +819,6 @@ async function boot() {
   state.version = st.version;
 
   bindEvents();
-  enableDragPan($('precipPan'));
   syncSettings();
   renderAll();
 
