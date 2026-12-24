@@ -248,17 +248,11 @@ body { padding: 0; }
 .hourly { flex: 0 0 196px; display: flex; flex-direction: column; min-width: 0; }
 .chart-wrap { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 
-/* 横向可拖动画布：内容比容器宽，按住左右拖 */
+/* 温度曲线一屏铺满 24 小时，不再横向滚动 */
 .chart-pan {
   height: 100%; min-width: 0; max-width: 100%;
-  overflow-x: auto; overflow-y: hidden;
-  scrollbar-width: none;
-  cursor: grab;
-  -webkit-app-region: no-drag;
+  overflow: hidden;
 }
-.chart-pan::-webkit-scrollbar { display: none; }
-.chart-pan.dragging { cursor: grabbing; }
-.chart-pan.dragging * { cursor: grabbing; }
 #chart { height: 100%; display: block; }
 
 .chart-tip {
@@ -281,14 +275,16 @@ body { padding: 0; }
 .day-row {
   flex: 1 1 0; min-height: 0; max-height: 50px;
   display: grid;
-  grid-template-columns: 52px 30px 1fr 96px;
-  align-items: center; gap: 10px;
+  grid-template-columns: 88px 26px 1fr 92px;
+  align-items: center; gap: 8px;
   padding: 0 6px; border-radius: 11px;
   transition: background 0.18s;
 }
 .day-row:hover { background: rgba(255, 255, 255, 0.05); }
-.day-name { font-size: 12px; color: var(--dim); }
+.day-name { display: flex; flex-direction: row; align-items: baseline; gap: 5px; line-height: 1.2; font-size: 12px; color: var(--dim); white-space: nowrap; }
+.day-name .dn-date { font-size: 10.5px; font-weight: 400; color: var(--mute); font-variant-numeric: tabular-nums; }
 .day-row.today .day-name { color: var(--text); font-weight: 600; }
+.day-row.today .dn-date { color: var(--dim); }
 .day-ic { display: flex; justify-content: center; }
 .day-bar { position: relative; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.09); }
 .day-fill {
@@ -304,7 +300,7 @@ body { padding: 0; }
 .statusbar {
   position: relative; z-index: 2;
   flex: 0 0 26px;
-  display: flex; align-items: center; justify-content: space-between;
+  display: flex; align-items: center; justify-content: flex-end;
   padding: 0 24px 6px;
   font-size: 10.5px; color: var(--mute);
 }

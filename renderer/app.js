@@ -71,10 +71,6 @@ function renderHeader() {
   if (w) parts.push(`${fmtTime(w.updatedAt)} 更新`);
   $('locSub').textContent = parts.join(' · ') || '—';
 
-  // 7 天预报卡片右上角的来源：彩云融合时显示「彩云天气 + Open-Meteo」
-  const src = $('daysSrc');
-  const dailySrc = w && (w.dailyProviderName || w.providerName);
-  src.textContent = dailySrc ? `数据来源 · ${dailySrc}` : '';
   updateSiteLink();
 }
 
@@ -164,8 +160,6 @@ function renderStats() {
 
 let chartHoverIndex = -1;
 
-const HOUR_W = 38; // 每小时占的像素宽度，超出容器时可左右拖动
-
 function renderChart() {
   const svg = $('chart');
   const wrap = $('chartWrap');
@@ -173,8 +167,8 @@ function renderChart() {
   const h = wrap.clientHeight;
   const list = (state.weather && state.weather.hourly ? state.weather.hourly : []).slice(0, 24);
 
-  // 内容比容器宽时才能拖；不足时按容器宽铺满
-  const w = Math.max(pan.clientWidth, list.length * HOUR_W);
+  // 24 小时直接铺满容器宽度，不横向滚动，一屏看全
+  const w = Math.max(pan.clientWidth, 1);
   svg.style.width = `${w}px`;
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
   svg.setAttribute('preserveAspectRatio', 'none');
@@ -414,12 +408,15 @@ function renderDays() {
 
   box.innerHTML = list
     .map((d, i) => {
-      const date = new Date(d.date);
+      // 按日期字符串拆年月日，避免 new Date('YYYY-MM-DD') 按 UTC 解析导致跨时区错一天
+      const m = String(d.date || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+      const date = m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(d.date);
       const name = i === 0 ? '今天' : i === 1 ? '明天' : WEEK[date.getDay()];
+      const md = `${date.getMonth() + 1}月${date.getDate()}日`;
       const left = ((d.min - minAll) / span) * 100;
       const width = Math.max(8, ((d.max - d.min) / span) * 100);
       return `<div class="day-row ${i === 0 ? 'today' : ''}" title="数据来源：${daySrc(d)}">
-        <div class="day-name">${name}</div>
+        <div class="day-name"><span class="dn-main">${name}</span><span class="dn-date">${md}</span></div>
         <div class="day-ic">${WeatherIcons.build(d.code, { size: 26 })}</div>
         <div class="day-bar"><div class="day-fill" style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%"></div></div>
         <div class="day-temps"><span class="hi">${fmtTemp(d.max)}</span> <span class="lo">/ ${fmtTemp(d.min)}</span></div>
@@ -540,17 +537,6 @@ function renderRainRibbon() {
 /* ---------------------------- 渲染：状态栏 ---------------------------- */
 
 function renderStatus() {
-  const w = state.weather;
-  const parts = [];
-  if (w) {
-    parts.push(`更新于 ${fmtTime(w.updatedAt)}`);
-    if (w.providerName) parts.push(w.providerName);
-    if (w.location && w.location.name) parts.push(w.location.name);
-  } else {
-    parts.push(state.loading ? '正在获取天气…' : '暂无数据');
-  }
-  $('statusText').textContent = parts.join(' · ');
-
   const err = $('errText');
   if (state.error) {
     err.textContent = `⚠ ${state.error.message}`;
@@ -872,7 +858,6 @@ async function boot() {
   state.version = st.version;
 
   bindEvents();
-  enableDragPan($('chartPan'));
   enableDragPan($('precipPan'));
   syncSettings();
   renderAll();
