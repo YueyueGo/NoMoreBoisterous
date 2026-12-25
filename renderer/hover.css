@@ -13,7 +13,7 @@ html, body {
   width: 100%; height: 100%;
   background: transparent;
   font-family: "Noto Sans SC", "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
-  color: #eaf1fb;
+  color: #fff;
   overflow: hidden;
   user-select: none;
   -webkit-font-smoothing: antialiased;
@@ -26,11 +26,13 @@ body { padding: 12px; }
 .hv {
   position: relative;
   width: 100%; height: 100%;
-  border-radius: 16px;
+  border-radius: 18px;
   padding: 13px 16px 11px;
-  background: linear-gradient(160deg, rgba(16, 25, 41, 0.97), rgba(10, 17, 29, 0.98));
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  box-shadow: 0 2px 9px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  background:
+    radial-gradient(120% 90% at 85% -10%, rgba(255, 255, 255, 0.20), transparent 55%),
+    linear-gradient(165deg, rgba(44, 98, 170, 0.97), rgba(22, 56, 110, 0.98));
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 2px 9px rgba(0, 12, 34, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.18);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -39,65 +41,73 @@ body { padding: 12px; }
      反而像闪了一下。统一成直接显示。 */
 }
 
+.hv[data-cond="clear-night"] { background: radial-gradient(120% 90% at 85% -10%, rgba(160, 180, 255, 0.18), transparent 55%), linear-gradient(165deg, rgba(30, 44, 96, 0.98), rgba(14, 22, 56, 0.98)); }
+.hv[data-cond="cloudy"] { background: radial-gradient(120% 90% at 85% -10%, rgba(255, 255, 255, 0.18), transparent 55%), linear-gradient(165deg, rgba(78, 108, 148, 0.97), rgba(44, 68, 102, 0.98)); }
+.hv[data-cond="rain"] { background: radial-gradient(120% 90% at 85% -10%, rgba(255, 255, 255, 0.18), transparent 55%), linear-gradient(165deg, rgba(48, 94, 148, 0.97), rgba(24, 54, 98, 0.98)); }
+.hv[data-cond="thunder"] { background: radial-gradient(120% 90% at 85% -10%, rgba(200, 200, 255, 0.18), transparent 55%), linear-gradient(165deg, rgba(64, 70, 156, 0.97), rgba(34, 38, 96, 0.98)); }
+.hv[data-cond="snow"] { background: radial-gradient(120% 90% at 85% -10%, rgba(255, 255, 255, 0.24), transparent 55%), linear-gradient(165deg, rgba(88, 132, 178, 0.97), rgba(50, 88, 136, 0.98)); }
+.hv[data-cond="fog"] { background: radial-gradient(120% 90% at 85% -10%, rgba(255, 255, 255, 0.18), transparent 55%), linear-gradient(165deg, rgba(96, 114, 134, 0.97), rgba(62, 80, 102, 0.98)); }
+
 .hv-glow {
   position: absolute; right: -50px; top: -60px; width: 190px; height: 190px;
-  border-radius: 50%; filter: blur(34px); opacity: 0.4;
-  background: #3b6bff;
+  border-radius: 50%; filter: blur(34px); opacity: 0.3;
+  background: #ffffff;
   transition: background 0.8s;
 }
-.hv[data-cond="clear-day"] .hv-glow { background: #f0a03a; }
-.hv[data-cond="clear-night"] .hv-glow { background: #4356c9; }
-.hv[data-cond="rain"] .hv-glow { background: #2f7fc4; }
-.hv[data-cond="snow"] .hv-glow { background: #6fb6e0; }
-.hv[data-cond="thunder"] .hv-glow { background: #7a4dd0; }
-.hv[data-cond="fog"] .hv-glow { background: #5a6c82; }
+.hv[data-cond="clear-day"] .hv-glow { background: #ffe08a; }
+.hv[data-cond="clear-night"] .hv-glow { background: #9fb4ff; }
+.hv[data-cond="rain"] .hv-glow { background: #8fd0ff; }
+.hv[data-cond="snow"] .hv-glow { background: #e8f6ff; }
+.hv[data-cond="thunder"] .hv-glow { background: #c7b8ff; }
+.hv[data-cond="fog"] .hv-glow { background: #dfe8f2; }
 
 /* 卡片高度固定 208px，行高必须刚性（flex: 0 0 auto）：否则任意一行内容变长，
    flex 会把其它行等比压扁——表现就是底下那条降水提示被「框」压得只剩半行字 */
 .hv-top { display: flex; align-items: flex-start; justify-content: space-between; position: relative; z-index: 2; flex: 0 0 auto; height: 24px; padding-right: 46px; }
-.hv-loc { font-size: 12px; color: rgba(234, 241, 251, 0.72); padding-top: 2px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hv-ic { position: absolute; right: 6px; top: 2px; opacity: 0.95; }
+.hv-loc { font-size: 12px; color: rgba(255, 255, 255, 0.82); padding-top: 2px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hv-ic { position: absolute; right: 6px; top: 2px; opacity: 0.98; }
 .hv-ic .wx-icon { animation: bob 5s ease-in-out infinite; }
 @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 
 .hv-mid { display: flex; align-items: flex-end; position: relative; z-index: 2; flex: 0 0 auto; }
 .hv-temp {
   display: flex; align-items: flex-start;
-  font-size: 46px; font-weight: 400; line-height: 1; letter-spacing: -2px;
+  font-size: 46px; font-weight: 300; line-height: 1; letter-spacing: -2px;
   font-variant-numeric: tabular-nums;
 }
-.hv-temp .d { font-size: 20px; margin-top: 4px; color: rgba(234, 241, 251, 0.65); }
-.hv-sub { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: rgba(234, 241, 251, 0.62); margin-top: 3px; flex: 0 0 auto; min-width: 0; white-space: nowrap; overflow: hidden; }
-.hv-sub #hvCond { color: rgba(234, 241, 251, 0.9); font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.hv-sub .sep { opacity: 0.4; }
+.hv-temp .d { font-size: 20px; margin-top: 4px; color: rgba(255, 255, 255, 0.72); }
+.hv-sub { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: rgba(255, 255, 255, 0.72); margin-top: 3px; flex: 0 0 auto; min-width: 0; white-space: nowrap; overflow: hidden; }
+.hv-sub #hvCond { color: #fff; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hv-sub .sep { opacity: 0.5; }
 
-.hv-line { flex: 0 0 auto; height: 1px; background: rgba(255, 255, 255, 0.08); margin: 9px 0 8px; }
+.hv-line { flex: 0 0 auto; height: 1px; background: rgba(255, 255, 255, 0.14); margin: 9px 0 8px; }
 
 .hv-stats { display: flex; gap: 6px; flex: 0 0 auto; }
 .hv-stat {
-  flex: 1; min-width: 0; padding: 5px 8px; border-radius: 9px;
-  background: rgba(255, 255, 255, 0.05);
+  flex: 1; min-width: 0; padding: 5px 8px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.10);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.hv-stat .k { font-size: 9.5px; color: rgba(234, 241, 251, 0.42); }
+.hv-stat .k { font-size: 9.5px; color: rgba(255, 255, 255, 0.58); }
 .hv-stat .v { font-size: 12px; margin-top: 2px; font-variant-numeric: tabular-nums; }
-.hv-stat .v.lv1 { color: #6ee7a8; }
-.hv-stat .v.lv2 { color: #c4e86e; }
-.hv-stat .v.lv3 { color: #fbbf24; }
-.hv-stat .v.lv4 { color: #fb923c; }
-.hv-stat .v.lv5 { color: #f87171; }
-.hv-stat .v.lv6 { color: #c084fc; }
+.hv-stat .v.lv1 { color: #7ff0b5; }
+.hv-stat .v.lv2 { color: #c9ee7a; }
+.hv-stat .v.lv3 { color: #ffd166; }
+.hv-stat .v.lv4 { color: #ffa66b; }
+.hv-stat .v.lv5 { color: #ff9a9a; }
+.hv-stat .v.lv6 { color: #d3b0ff; }
 
 .hv-foot {
   display: flex; justify-content: space-between; align-items: center; flex: 0 0 auto;
   gap: 8px;
   margin-top: auto; padding-top: 8px;
-  font-size: 10px; color: rgba(234, 241, 251, 0.42);
+  font-size: 10px; color: rgba(255, 255, 255, 0.6);
 }
 .hv-foot #hvRange { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hv-foot-r { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 .hv-link {
-  color: rgba(160, 200, 255, 0.8);
+  color: rgba(220, 240, 255, 0.92);
   text-decoration: none;
   white-space: nowrap;
   padding: 3px 5px; margin: -3px -5px;
@@ -105,23 +115,23 @@ body { padding: 12px; }
   cursor: pointer;
   transition: color 0.15s, background 0.15s;
 }
-.hv-link:hover { color: #cfe2ff; background: rgba(106, 169, 255, 0.16); }
+.hv-link:hover { color: #fff; background: rgba(255, 255, 255, 0.16); }
 
 .hv-rain {
   display: flex; align-items: center; gap: 5px; flex: 0 0 auto;
   margin-top: 7px; padding: 4px 8px;
-  border-radius: 8px;
-  background: rgba(96, 165, 250, 0.13);
-  border: 1px solid rgba(120, 180, 255, 0.18);
-  font-size: 10.5px; color: #cfe4ff;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 10.5px; color: #fff;
   white-space: nowrap; overflow: hidden;
 }
-.hv-rain svg { flex: 0 0 auto; opacity: 0.85; }
+.hv-rain svg { flex: 0 0 auto; opacity: 0.9; }
 .hv-rain span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .hv-rain.dry {
-  background: rgba(255, 255, 255, 0.045);
-  border-color: rgba(255, 255, 255, 0.07);
-  color: rgba(234, 241, 251, 0.55);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.10);
+  color: rgba(255, 255, 255, 0.72);
 }
 
 .wc-rain { animation: rainFall 1.7s ease-in-out infinite; }

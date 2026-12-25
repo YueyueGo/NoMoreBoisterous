@@ -95,7 +95,7 @@ function renderHero() {
     $('feelsText').textContent = state.error ? state.error.message : '正在获取天气数据';
     $('tempVal').textContent = '--';
     $('rangeText').textContent = '最高 —° · 最低 —°';
-    $('heroIcon').innerHTML = WeatherIcons.build('CLOUDY', { size: 112 });
+    $('heroIcon').innerHTML = WeatherIcons.build('CLOUDY', { size: 88 });
     $('chips').innerHTML = '';
     $('rainRibbon').classList.add('dry');
     $('rainText').textContent = state.error ? '降水数据不可用' : '正在获取降水信息…';
@@ -106,7 +106,7 @@ function renderHero() {
   $('condText').textContent = cur.text || '—';
   $('feelsText').textContent = `体感 ${fmtTemp(cur.feelsLike)}`;
   $('tempVal').textContent = fmtTempNum(cur.temp);
-  $('heroIcon').innerHTML = WeatherIcons.build(cur.code, { size: 112 });
+  $('heroIcon').innerHTML = WeatherIcons.build(cur.code, { size: 88 });
 
   const d0 = w.daily && w.daily[0];
   $('rangeText').textContent = d0
@@ -179,7 +179,7 @@ function renderChart() {
     const t = document.createElementNS(svgNS, 'text');
     t.setAttribute('x', w / 2);
     t.setAttribute('y', h / 2);
-    t.setAttribute('fill', 'rgba(234,241,251,.35)');
+    t.setAttribute('fill', 'rgba(255,255,255,.5)');
     t.setAttribute('font-size', '12');
     t.setAttribute('text-anchor', 'middle');
     t.textContent = '暂无逐小时数据';
@@ -208,10 +208,10 @@ function renderChart() {
   const defs = document.createElementNS(svgNS, 'defs');
   defs.innerHTML = `
     <linearGradient id="lineG" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#8ecbff"/><stop offset="55%" stop-color="#ffd27a"/><stop offset="100%" stop-color="#ff9b6b"/>
+      <stop offset="0%" stop-color="#ffffff"/><stop offset="55%" stop-color="#ffe6a6"/><stop offset="100%" stop-color="#ffc07a"/>
     </linearGradient>
     <linearGradient id="areaG" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="rgba(255,206,120,.30)"/><stop offset="100%" stop-color="rgba(255,206,120,0)"/>
+      <stop offset="0%" stop-color="rgba(255,255,255,.22)"/><stop offset="100%" stop-color="rgba(255,255,255,0)"/>
     </linearGradient>`;
   svg.appendChild(defs);
 
@@ -223,7 +223,7 @@ function renderChart() {
     line.setAttribute('x2', w - padX + 6);
     line.setAttribute('y1', y);
     line.setAttribute('y2', y);
-    line.setAttribute('stroke', 'rgba(255,255,255,.055)');
+    line.setAttribute('stroke', 'rgba(255,255,255,.12)');
     line.setAttribute('stroke-dasharray', '3 5');
     svg.appendChild(line);
   }
@@ -255,7 +255,7 @@ function renderChart() {
     t.setAttribute('y', yOf(item.temp) - 11);
     t.setAttribute('text-anchor', 'middle');
     t.setAttribute('font-size', '10.5');
-    t.setAttribute('fill', 'rgba(234,241,251,.78)');
+    t.setAttribute('fill', 'rgba(255,255,255,.92)');
     t.textContent = `${fmtTempNum(item.temp)}°`;
     svg.appendChild(t);
 
@@ -264,7 +264,7 @@ function renderChart() {
     label.setAttribute('y', h - 9);
     label.setAttribute('text-anchor', 'middle');
     label.setAttribute('font-size', '10');
-    label.setAttribute('fill', i === 0 ? 'rgba(234,241,251,.85)' : 'rgba(234,241,251,.4)');
+    label.setAttribute('fill', i === 0 ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.6)');
     label.textContent = i === 0 ? '现在' : `${String(new Date(item.time).getHours()).padStart(2, '0')}时`;
     svg.appendChild(label);
   });
@@ -275,7 +275,7 @@ function renderChart() {
   dot.setAttribute('cy', pts[0].y);
   dot.setAttribute('r', '3.6');
   dot.setAttribute('fill', '#fff');
-  dot.setAttribute('stroke', 'rgba(255,180,90,.9)');
+  dot.setAttribute('stroke', 'rgba(255,209,102,.95)');
   dot.setAttribute('stroke-width', '2');
   svg.appendChild(dot);
 
@@ -359,7 +359,7 @@ function renderDays() {
   const title = $('daysTitle');
   if (title) title.textContent = `${list.length || 7} 天预报`;
   if (!list.length) {
-    box.innerHTML = '<div style="color:rgba(234,241,251,.35);font-size:12px;padding:10px 6px">暂无预报数据</div>';
+    box.innerHTML = '<div style="color:rgba(255,255,255,.55);font-size:12px;padding:10px 6px">暂无预报数据</div>';
     return;
   }
   const minAll = Math.min(...list.map((d) => d.min));
@@ -380,8 +380,9 @@ function renderDays() {
       return `<div class="day-row ${i === 0 ? 'today' : ''}" title="数据来源：${daySrc(d)}">
         <div class="day-name"><span class="dn-main">${name}</span><span class="dn-date">${md}</span></div>
         <div class="day-ic">${WeatherIcons.build(d.code, { size: 26 })}</div>
+        <div class="day-lo">${fmtTemp(d.min)}</div>
         <div class="day-bar"><div class="day-fill" style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%"></div></div>
-        <div class="day-temps"><span class="hi">${fmtTemp(d.max)}</span> <span class="lo">/ ${fmtTemp(d.min)}</span></div>
+        <div class="day-hi">${fmtTemp(d.max)}</div>
       </div>`;
     })
     .join('');
@@ -389,7 +390,7 @@ function renderDays() {
 
 /* ---------------------------- 渲染：降水 ---------------------------- */
 
-const rainColor = (v) => (v >= 16 ? '#a855f7' : v >= 8 ? '#7c5cff' : v >= 2.5 ? '#4a8cff' : '#6fb8ff');
+const rainColor = (v) => (v >= 16 ? '#c4a2ff' : v >= 8 ? '#9a8dff' : v >= 2.5 ? '#7aa8ff' : '#9fd6ff');
 
 function hourLabel(iso) {
   const d = new Date(iso);
@@ -407,7 +408,7 @@ function renderPrecip() {
 
   if (!list.length) {
     inner.style.width = '100%';
-    bars.innerHTML = '<div class="pf-empty" style="color:rgba(234,241,251,.35);font-size:11.5px;margin:auto">暂无降水数据</div>';
+    bars.innerHTML = '<div class="pf-empty" style="color:rgba(255,255,255,.55);font-size:11.5px;margin:auto">暂无降水数据</div>';
     axis.innerHTML = '';
     $('precipTotal').textContent = '—';
     $('precipDesc').textContent = '—';
@@ -757,11 +758,11 @@ async function doSearch(q) {
     box.innerHTML = '';
     return;
   }
-  box.innerHTML = '<div style="font-size:11px;color:rgba(234,241,251,.35);padding:6px 10px">搜索中…</div>';
+  box.innerHTML = '<div style="font-size:11px;color:rgba(255,255,255,.6);padding:6px 10px">搜索中…</div>';
   try {
     const list = await cw.searchCity(q);
     if (!list.length) {
-      box.innerHTML = '<div style="font-size:11px;color:rgba(234,241,251,.35);padding:6px 10px">没有找到匹配的城市</div>';
+      box.innerHTML = '<div style="font-size:11px;color:rgba(255,255,255,.6);padding:6px 10px">没有找到匹配的城市</div>';
       return;
     }
     box.innerHTML = list

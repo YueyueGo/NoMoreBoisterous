@@ -343,7 +343,7 @@ function createPanel() {
     center: true,
     maximizable: false,
     fullscreenable: false,
-    backgroundColor: '#0A1120',
+    backgroundColor: '#1F4F99',
     roundedCorners: true,
     hasShadow: true,
     skipTaskbar: false,
