@@ -555,7 +555,81 @@ function syncSettings() {
   setSwitch('swLogin', !!cfg.launchAtLogin);
   setSeg('segRefresh', String(cfg.refreshMinutes || 15));
   $('verText').textContent = `v${state.version || '1.0.0'}`;
+  renderCities();
   renderSources();
+}
+
+/* ---------------------------- 城市列表 ---------------------------- */
+
+function renderCities() {
+  const cfg = state.config;
+  const box = $('cityList');
+  if (!cfg || !box) return;
+  const list = cfg.cities || [];
+  const loc = cfg.location || {};
+  const cur = list.find(
+    (c) => Math.abs(Number(c.lat) - Number(loc.lat)) < 1e-6 && Math.abs(Number(c.lon) - Number(loc.lon)) < 1e-6,
+  );
+  const curId = cur ? cur.id : '';
+
+  box.innerHTML = list
+    .map((c) => {
+      const isCur = c.id === curId;
+      const isDef = c.id === cfg.defaultCityId;
+      return `<div class="city-row ${isCur ? 'active' : ''}" data-id="${c.id}">
+        <button class="city-star ${isDef ? 'on' : ''}" data-def="${c.id}" title="${isDef ? '默认城市（悬停卡片显示）' : '设为默认城市'}">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="${isDef ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z"/></svg>
+        </button>
+        <div class="city-meta">
+          <div class="city-title">${escapeHtml(c.name)}${isDef ? '<span class="city-badge">默认</span>' : ''}</div>
+          <div class="city-sub">${escapeHtml(c.admin || '')}</div>
+        </div>
+        ${list.length > 1 ? `<button class="icon-btn city-del" data-del="${c.id}" title="删除城市">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>
+        </button>` : ''}
+      </div>`;
+    })
+    .join('');
+
+  box.querySelectorAll('.city-row').forEach((el) => {
+    el.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-del]') || e.target.closest('[data-def]')) return;
+      if (el.classList.contains('active')) return;
+      const id = el.dataset.id;
+      const res = await cw.selectCity(id);
+      if (res && res.error) return toast(res.error);
+      state.config = res.config;
+      syncSettings();
+      closeCityPop();
+      const c = list.find((x) => x.id === id);
+      toast(`已切换到 ${c ? c.name : ''}，正在刷新`);
+    });
+  });
+
+  box.querySelectorAll('[data-def]').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const id = btn.dataset.def;
+      if (id === state.config.defaultCityId) return;
+      const res = await cw.setDefaultCity(id);
+      if (res && res.error) return toast(res.error);
+      state.config = res.config;
+      syncSettings();
+      const c = list.find((x) => x.id === id);
+      toast(`已将 ${c ? c.name : ''} 设为默认城市`);
+    });
+  });
+
+  box.querySelectorAll('[data-del]').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const res = await cw.removeCity(btn.dataset.del);
+      if (res && res.error) return toast(res.error);
+      state.config = res.config;
+      syncSettings();
+      toast('已删除城市');
+    });
+  });
 }
 
 function renderSources() {
@@ -638,6 +712,7 @@ async function saveSource() {
 /* ---------------------------- 搜索弹层 ---------------------------- */
 
 function openSearch() {
+  closeCityPop();
   $('searchPop').classList.add('open');
   const inp = $('cityInput');
   inp.focus();
@@ -651,6 +726,25 @@ function closeSearch() {
 function toggleSearch() {
   if ($('searchPop').classList.contains('open')) closeSearch();
   else openSearch();
+}
+
+/* ---------------------------- 左上角城市弹层 ---------------------------- */
+
+function openCityPop() {
+  closeSearch();
+  renderCities();
+  $('cityPop').classList.add('open');
+  $('btnCitySwitch').classList.add('open');
+}
+
+function closeCityPop() {
+  $('cityPop').classList.remove('open');
+  $('btnCitySwitch').classList.remove('open');
+}
+
+function toggleCityPop() {
+  if ($('cityPop').classList.contains('open')) closeCityPop();
+  else openCityPop();
 }
 
 /* ---------------------------- 城市搜索 ---------------------------- */
@@ -671,21 +765,28 @@ async function doSearch(q) {
       return;
     }
     box.innerHTML = list
-      .map(
-        (c, i) => `<div class="city-item" data-i="${i}">
+      .map((c, i) => {
+        const known = (state.config.cities || []).some(
+          (x) => Math.abs(Number(x.lat) - Number(c.lat)) < 1e-6 && Math.abs(Number(x.lon) - Number(c.lon)) < 1e-6,
+        );
+        return `<div class="city-item" data-i="${i}">
           <span>${escapeHtml(c.name)}</span>
-          <span class="c-admin">${escapeHtml(c.admin || '')}</span>
-        </div>`,
-      )
+          <span class="c-admin">${escapeHtml(c.admin || '')}${known ? ' · 已添加' : ''}</span>
+        </div>`;
+      })
       .join('');
     box.querySelectorAll('.city-item').forEach((el) => {
       el.addEventListener('click', async () => {
         const c = list[Number(el.dataset.i)];
-        await cw.patch({ location: { name: c.name, lat: c.lat, lon: c.lon, admin: c.admin || '' } });
+        const known = (state.config.cities || []).some(
+          (x) => Math.abs(Number(x.lat) - Number(c.lat)) < 1e-6 && Math.abs(Number(x.lon) - Number(c.lon)) < 1e-6,
+        );
+        state.config = await cw.patch({ location: { name: c.name, lat: c.lat, lon: c.lon, admin: c.admin || '' } });
         box.innerHTML = '';
         $('cityInput').value = '';
         closeSearch();
-        toast(`已切换到 ${c.name}`);
+        syncSettings();
+        toast(known ? `已切换到 ${c.name}` : `已添加并切换到 ${c.name}`);
       });
     });
   } catch (e) {
@@ -704,18 +805,30 @@ function bindEvents() {
     e.stopPropagation();
     toggleSearch();
   });
+  $('btnCitySwitch').addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleCityPop();
+  });
 
-  // 点面板空白处收起搜索弹层
+  // 点面板空白处收起搜索弹层 / 城市弹层
   document.addEventListener('click', (e) => {
-    if (!$('searchPop').classList.contains('open')) return;
-    if (e.target.closest('#searchPop') || e.target.closest('#btnSearch')) return;
-    closeSearch();
+    if ($('searchPop').classList.contains('open')) {
+      if (!e.target.closest('#searchPop') && !e.target.closest('#btnSearch')) closeSearch();
+    }
+    if ($('cityPop').classList.contains('open')) {
+      if (!e.target.closest('#cityPop') && !e.target.closest('#btnCitySwitch')) closeCityPop();
+    }
   });
   $('btnDrawerClose').addEventListener('click', closeDrawer);
   $('scrim').addEventListener('click', closeDrawer);
 
+  $('btnAddCity').addEventListener('click', () => {
+    closeCityPop();
+    openSearch();
+  });
+
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { closeSearch(); closeDrawer(); }
+    if (e.key === 'Escape') { closeSearch(); closeCityPop(); closeDrawer(); }
     if (e.key === 'F5' || (e.ctrlKey && e.key.toLowerCase() === 'r')) {
       e.preventDefault();
       cw.refresh();
@@ -791,7 +904,8 @@ function bindEvents() {
     try {
       const loc = await cw.locate();
       if (!loc) throw new Error('定位失败');
-      await cw.patch({ location: loc });
+      state.config = await cw.patch({ location: loc });
+      syncSettings();
       closeSearch();
       toast(`已定位到 ${loc.name}`);
     } catch (e) {

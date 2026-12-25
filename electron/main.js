@@ -8,6 +8,7 @@ const fs = require('fs');
 const { Store } = require('./store');
 const { renderTrayIcon } = require('./lib/tray-icon');
 const { pageUrl: weatherPageUrl } = require('./lib/weather-site');
+const { normalizeCities, defaultCityOf, locationOf, sameCity } = require('./lib/cities');
 const { fetchWeather, searchCities, detectLocationByIP } = require('./providers');
 
 const APP_NAME = '今天能不能不下雨';
@@ -52,11 +53,13 @@ let hoverWin = null;
 let trayMenu = null;
 let quitting = false;
 let refreshing = false;
-let refreshQueued = false;
+let queuedTask = null;
 let refreshSeq = 0;
 let refreshTimer = null;
-let lastWeather = null;
+let lastWeather = null; // 主面板当前查看城市的天气
 let lastError = null;
+let defaultWeather = null; // 默认城市的天气（托盘悬停卡片显示）
+let defaultError = null;
 let trayIconKey = '';
 let trayImage = null;
 let hoverHideTimer = null;
@@ -83,7 +86,9 @@ function broadcast(channel, payload) {
 
 function traySnapshot() {
   const cfg = store.config;
-  const cur = lastWeather ? lastWeather.current : null;
+  // 托盘图标跟随默认城市（自动刷新只更新默认城市）
+  const w = defaultWeather || lastWeather;
+  const cur = w ? w.current : null;
   return {
     code: cur ? cur.code : 'CLOUDY',
     isDay: cur ? cur.isDay : true,
@@ -117,12 +122,12 @@ function buildTrayImage() {
 function tooltipText() {
   const cfg = store.config;
   const unit = cfg.units === 'f' ? '℉' : '℃';
-  if (!lastWeather) {
-    return lastError ? `${APP_NAME}\n数据获取失败：${lastError.message}` : `${APP_NAME}\n正在获取天气…`;
+  const w = defaultWeather || lastWeather;
+  if (!w) {
+    return defaultError ? `${APP_NAME}\n数据获取失败：${defaultError.message}` : `${APP_NAME}\n正在获取天气…`;
   }
-  const w = lastWeather;
   const c = w.current;
-  const name = w.location && w.location.name ? w.location.name : cfg.location.name;
+  const name = w.location && w.location.name ? w.location.name : defaultCityOf(cfg).name;
   const t = toDisplayTemp(c.temp, cfg.units);
   const feels = toDisplayTemp(c.feelsLike, cfg.units);
   const d0 = w.daily && w.daily[0];
@@ -158,49 +163,169 @@ function refreshTray() {
 }
 
 /* ------------------------------ 数据刷新 ------------------------------ */
+// 省调用次数：定时自动刷新只拉「默认城市」（托盘图标与悬停卡片用）；
+// 主面板查看的其他城市只在切换到它 / 手动刷新时拉一次，不参与自动更新。
 
 function scheduleNext() {
   clearTimeout(refreshTimer);
   const mins = Math.max(1, Number(store.config.refreshMinutes) || 15);
-  refreshTimer = setTimeout(() => refresh(), mins * 60 * 1000);
+  refreshTimer = setTimeout(() => refreshDefault(), mins * 60 * 1000);
 }
 
-async function refresh() {
+function fetchForLocation(source, loc) {
+  if (MOCK_PATH) return Promise.resolve(JSON.parse(fs.readFileSync(path.resolve(ROOT, MOCK_PATH), 'utf8')));
+  return fetchWeather(source, loc);
+}
+
+function pushHoverIfVisible() {
+  if (hoverOnScreen && hoverWin && !hoverWin.isDestroyed()) {
+    hoverWin.webContents.send('hover:data', hoverPayload());
+  }
+}
+
+// 同一时间只跑一个刷新任务；期间又有请求就排队，等本轮结束补一次
+async function runRefresh(task) {
   if (refreshing) {
-    // 正在刷新时又要求刷新（比如刚切换了数据源）：排队，等本轮结束后补一次
-    refreshQueued = true;
+    queuedTask = task;
     return { ok: true, queued: true };
   }
   refreshing = true;
   const seq = ++refreshSeq;
   broadcast('weather:loading', true);
   try {
+    return await task(seq);
+  } finally {
+    refreshing = false;
+    broadcast('weather:loading', false);
+    scheduleNext();
+    if (queuedTask) {
+      const next = queuedTask;
+      queuedTask = null;
+      setTimeout(() => runRefresh(next), 120);
+    }
+  }
+}
+
+// 只刷新默认城市（定时自动刷新走这里）
+function refreshDefault() {
+  return runRefresh(async (seq) => {
+    const defLoc = defaultCityOf(store.config);
+    try {
+      const w = await fetchForLocation(store.activeSource(), defLoc);
+      if (seq !== refreshSeq) return { ok: true, stale: true };
+      if (!sameCity(defaultCityOf(store.config), defLoc)) return { ok: true, stale: true };
+      defaultWeather = w;
+      defaultError = null;
+      store.saveDefaultWeather(w);
+      const isCurrent = sameCity(store.config.location, defLoc);
+      if (isCurrent) {
+        lastWeather = w;
+        lastError = null;
+        store.saveWeather(w);
+      }
+      refreshTray();
+      if (isCurrent) broadcast('weather:updated', w);
+      pushHoverIfVisible();
+      return { ok: true, weather: w };
+    } catch (err) {
+      if (seq !== refreshSeq) return { ok: false, stale: true };
+      defaultError = { message: err.message || '获取失败', code: err.code || 'ERROR' };
+      if (sameCity(store.config.location, defLoc)) {
+        lastError = defaultError;
+        refreshTray();
+        broadcast('weather:error', lastError);
+      }
+      pushHoverIfVisible();
+      return { ok: false, error: defaultError };
+    }
+  });
+}
+
+// 只刷新主面板当前查看的城市（切换城市 / 手动刷新时调用）
+function refreshCurrent() {
+  return runRefresh(async (seq) => {
+    const loc = store.config.location;
+    try {
+      const w = await fetchForLocation(store.activeSource(), loc);
+      if (seq !== refreshSeq) return { ok: true, stale: true };
+      // 请求期间用户又切换了城市：这次结果作废
+      if (!sameCity(store.config.location, loc)) return { ok: true, stale: true };
+      lastWeather = w;
+      lastError = null;
+      store.saveWeather(w);
+      if (sameCity(defaultCityOf(store.config), loc)) {
+        defaultWeather = w;
+        defaultError = null;
+        store.saveDefaultWeather(w);
+        pushHoverIfVisible();
+      }
+      refreshTray();
+      broadcast('weather:updated', w);
+      return { ok: true, weather: w };
+    } catch (err) {
+      if (seq !== refreshSeq) return { ok: false, stale: true };
+      lastError = { message: err.message || '获取失败', code: err.code || 'ERROR' };
+      refreshTray();
+      broadcast('weather:error', lastError);
+      return { ok: false, error: lastError };
+    }
+  });
+}
+
+// 同时刷新当前城市与默认城市（数据源变化 / 启动 / 删除城市时用）
+function refreshAll() {
+  return runRefresh(async (seq) => {
+    const cfg = store.config;
     const source = store.activeSource();
-    const weather = MOCK_PATH
-      ? JSON.parse(fs.readFileSync(path.resolve(ROOT, MOCK_PATH), 'utf8'))
-      : await fetchWeather(source, store.config.location);
+    const curLoc = cfg.location;
+    const defLoc = defaultCityOf(cfg);
+    const same = sameCity(curLoc, defLoc);
+    const [curRes, defRes] = await Promise.allSettled([
+      fetchForLocation(source, curLoc),
+      same ? Promise.resolve(null) : fetchForLocation(source, defLoc),
+    ]);
     if (seq !== refreshSeq) return { ok: true, stale: true };
+
+    if (defRes.status === 'fulfilled') {
+      if (defRes.value) {
+        defaultWeather = defRes.value;
+        store.saveDefaultWeather(defaultWeather);
+      } else if (same && curRes.status === 'fulfilled') {
+        defaultWeather = curRes.value;
+        store.saveDefaultWeather(defaultWeather);
+      }
+      defaultError = null;
+    } else {
+      defaultError = { message: (defRes.reason && defRes.reason.message) || '获取失败', code: (defRes.reason && defRes.reason.code) || 'ERROR' };
+    }
+
+    if (curRes.status === 'rejected') {
+      lastError = { message: (curRes.reason && curRes.reason.message) || '获取失败', code: (curRes.reason && curRes.reason.code) || 'ERROR' };
+      refreshTray();
+      broadcast('weather:error', lastError);
+      pushHoverIfVisible();
+      return { ok: false, error: lastError };
+    }
+    const weather = curRes.value;
+    // 请求期间切换了城市：当前城市结果作废（默认城市部分仍已更新）
+    if (!sameCity(store.config.location, curLoc)) {
+      refreshTray();
+      pushHoverIfVisible();
+      return { ok: true, stale: true };
+    }
     lastWeather = weather;
     lastError = null;
     store.saveWeather(weather);
     refreshTray();
     broadcast('weather:updated', weather);
+    pushHoverIfVisible();
     return { ok: true, weather };
-  } catch (err) {
-    if (seq !== refreshSeq) return { ok: false, stale: true };
-    lastError = { message: err.message || '获取失败', code: err.code || 'ERROR' };
-    refreshTray();
-    broadcast('weather:error', lastError);
-    return { ok: false, error: lastError };
-  } finally {
-    refreshing = false;
-    broadcast('weather:loading', false);
-    scheduleNext();
-    if (refreshQueued) {
-      refreshQueued = false;
-      setTimeout(() => refresh(), 120);
-    }
-  }
+  });
+}
+
+// 兼容旧调用：刷新当前查看城市
+function refresh() {
+  return refreshCurrent();
 }
 
 /* ------------------------------ 窗口 ------------------------------ */
@@ -314,10 +439,21 @@ function createHoverWindow() {
   });
 }
 
-// 当前城市在中国天气网上的 40 天预报页；解析不到时退回默认页（见 lib/weather-site）
-function weatherSiteUrl() {
-  const loc = (store && store.config && store.config.location) || (lastWeather && lastWeather.location) || {};
-  return weatherPageUrl(loc);
+// 指定城市（缺省为当前查看城市）在中国天气网上的 40 天预报页；解析不到时退回默认页（见 lib/weather-site）
+function weatherSiteUrl(loc) {
+  const l = loc || (store && store.config && store.config.location) || (lastWeather && lastWeather.location) || {};
+  return weatherPageUrl(l);
+}
+
+// 悬停卡片的数据：始终显示「默认城市」的天气
+function hoverPayload() {
+  const def = store && store.config ? defaultCityOf(store.config) : null;
+  return {
+    weather: defaultWeather,
+    error: defaultError,
+    config: publicConfig(),
+    siteUrl: weatherSiteUrl(def),
+  };
 }
 
 // 鼠标是否停在悬停卡片窗口里（用于：鼠标从托盘移向卡片去点链接时，别把卡片藏掉）
@@ -452,7 +588,7 @@ function fitHover(pos) {
 function showHover() {
   if (!store.config.tray.hoverPanel) return;
   if (!hoverWin) createHoverWindow();
-  hoverPending = { weather: lastWeather, error: lastError, config: publicConfig(), siteUrl: weatherSiteUrl() };
+  hoverPending = hoverPayload();
   const pos = hoverPosition();
 
   // 卡片显隐只靠「屏幕外停放 ↔ 挪到目标位置」：不再 hide()/show()，也不再改
@@ -506,12 +642,17 @@ function buildMenu() {
   const cfg = store.config;
   trayMenu = Menu.buildFromTemplate([
     {
-      label: lastWeather ? `${cfg.location.name} · ${lastWeather.current.text} ${toDisplayTemp(lastWeather.current.temp, cfg.units)}${cfg.units === 'f' ? '℉' : '℃'}` : '正在获取天气…',
+      label: (() => {
+        const w = defaultWeather || lastWeather;
+        return w
+          ? `${defaultCityOf(cfg).name} · ${w.current.text} ${toDisplayTemp(w.current.temp, cfg.units)}${cfg.units === 'f' ? '℉' : '℃'}`
+          : '正在获取天气…';
+      })(),
       enabled: false,
     },
     { type: 'separator' },
     { label: '打开天气面板', click: () => showPanel() },
-    { label: '立即刷新', click: () => refresh() },
+    { label: '立即刷新', click: () => refreshAll() },
     { type: 'separator' },
     { label: '设置…', click: () => { showPanel(); panel.webContents.send('ui:open-settings'); } },
     {
@@ -624,7 +765,7 @@ function normalizeSources(cfg) {
 
 function registerIpc() {
   ipcMain.handle('app:state', () => ({
-    config: normalizeSources(store.config),
+    config: normalizeCities(normalizeSources(store.config)),
     weather: lastWeather,
     error: lastError,
     version: app.getVersion(),
@@ -652,6 +793,7 @@ function registerIpc() {
   ipcMain.handle('settings:patch', (e, partial) => {
     store.patch(partial);
     normalizeSources(store.config);
+    normalizeCities(store.config);
     store.save();
     if (partial.refreshMinutes) scheduleNext();
     if (partial.launchAtLogin !== undefined) {
@@ -663,7 +805,9 @@ function registerIpc() {
     buildMenu();
     broadcast('config:updated', publicConfig());
     // 换了城市 / 数据源必须重新拉数据，否则面板还停在旧数据上
-    if (partial.location || partial.sources || partial.activeSourceId) refresh();
+    if (partial.sources || partial.activeSourceId) refreshAll();
+    else if (partial.cities || partial.defaultCityId) refreshDefault();
+    else if (partial.location) refreshCurrent();
     return publicConfig();
   });
 
@@ -681,7 +825,7 @@ function registerIpc() {
     if (idx >= 0) list[idx] = entry;
     else list.push(entry);
     store.patch({ sources: list, activeSourceId: entry.id });
-    refresh();
+    refreshAll();
     return publicConfig();
   });
 
@@ -691,13 +835,13 @@ function registerIpc() {
     let active = store.config.activeSourceId;
     if (!list.some((s) => s.id === active)) active = list[0].id;
     store.patch({ sources: list, activeSourceId: active });
-    refresh();
+    refreshAll();
     return { config: publicConfig() };
   });
 
   ipcMain.handle('source:activate', (e, id) => {
     store.patch({ activeSourceId: id });
-    refresh();
+    refreshAll();
     return publicConfig();
   });
 
@@ -724,9 +868,50 @@ function registerIpc() {
     return loc;
   });
 
+  // 切换到列表里的某个城市（主面板显示它）
+  ipcMain.handle('city:select', (e, id) => {
+    const c = (store.config.cities || []).find((x) => x.id === id);
+    if (!c) return { config: publicConfig(), error: '城市不存在' };
+    store.patch({ location: locationOf(c) });
+    normalizeCities(store.config);
+    store.save();
+    broadcast('config:updated', publicConfig());
+    refreshCurrent();
+    return { config: publicConfig() };
+  });
+
+  // 设为默认城市：悬停卡片显示默认城市的天气
+  ipcMain.handle('city:set-default', (e, id) => {
+    const c = (store.config.cities || []).find((x) => x.id === id);
+    if (!c) return { config: publicConfig(), error: '城市不存在' };
+    store.patch({ defaultCityId: c.id });
+    store.save();
+    broadcast('config:updated', publicConfig());
+    refreshDefault();
+    return { config: publicConfig() };
+  });
+
+  ipcMain.handle('city:remove', (e, id) => {
+    const removed = (store.config.cities || []).find((x) => x.id === id);
+    const list = (store.config.cities || []).filter((x) => x.id !== id);
+    if (!list.length) return { config: publicConfig(), error: '至少保留一个城市' };
+    const patch = { cities: list };
+    if (store.config.defaultCityId === id) patch.defaultCityId = list[0].id;
+    if (removed && sameCity(store.config.location, removed)) patch.location = locationOf(list[0]);
+    store.patch(patch);
+    normalizeCities(store.config);
+    store.save();
+    broadcast('config:updated', publicConfig());
+    refreshAll();
+    return { config: publicConfig() };
+  });
+
   ipcMain.handle('settings:reset-location', () => {
     store.patch({ location: { name: '北京', lat: 39.9042, lon: 116.4074, admin: '中国' } });
-    refresh();
+    normalizeCities(store.config);
+    store.save();
+    broadcast('config:updated', publicConfig());
+    refreshCurrent();
     return publicConfig();
   });
 
@@ -766,7 +951,7 @@ function registerIpc() {
           } else {
             hoverWin.setPosition(120, 120, false);
           }
-          hoverPending = { weather: lastWeather, error: lastError, config: publicConfig(), siteUrl: weatherSiteUrl() };
+          hoverPending = hoverPayload();
           if (hoverWin.webContents.isLoading()) {
             await new Promise((resolve) => hoverWin.webContents.once('did-finish-load', resolve));
           }
@@ -860,7 +1045,16 @@ if (!gotLock) {
     app.setAppUserModelId('com.nomoreboisterous.weather');
     store = new Store(app.getPath('userData'));
     normalizeSources(store.config);
+    normalizeCities(store.config);
+    store.save();
     lastWeather = store.loadWeather();
+    defaultWeather = store.loadDefaultWeather();
+    {
+      // 缓存的默认城市天气如果不是当前默认城市的（改过默认城市），丢弃
+      const dc = defaultCityOf(store.config);
+      const dl = defaultWeather && defaultWeather.location;
+      if (!dl || !dc || !sameCity(dl, dc)) defaultWeather = null;
+    }
 
     try {
       appIcon = nativeImage.createFromPath(path.join(ROOT, 'build', 'icon.png'));
@@ -879,7 +1073,7 @@ if (!gotLock) {
       refreshTray();
     });
 
-    refresh();
+    refreshAll();
   });
 
   app.on('window-all-closed', (e) => {

@@ -17,13 +17,16 @@
 
     <header class="topbar">
       <div class="brand">
-        <span class="pin">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/>
-          </svg>
-        </span>
-        <span class="loc-name" id="locName">正在定位…</span>
-        <span class="loc-sub" id="locSub">—</span>
+        <button class="city-switch" id="btnCitySwitch" title="切换城市 / 管理城市">
+          <span class="pin">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/>
+            </svg>
+          </span>
+          <span class="loc-name" id="locName">正在定位…</span>
+          <span class="loc-sub" id="locSub">—</span>
+          <svg class="cs-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
       </div>
       <div class="actions">
         <button class="icon-btn" id="btnSearch" title="切换城市">
@@ -52,6 +55,16 @@
         <button class="sp-locate" id="btnLocate" title="用当前网络位置">IP 定位</button>
       </div>
       <div class="sp-results" id="cityResults"></div>
+    </div>
+
+    <div class="city-pop" id="cityPop">
+      <div class="cp-head">
+        <span>城市</span>
+      </div>
+      <div class="city-list" id="cityList"></div>
+      <div class="cp-foot">
+        <button class="btn ghost cp-add" id="btnAddCity">＋ 添加城市</button>
+      </div>
     </div>
 
     <main class="grid">
@@ -190,7 +203,7 @@
 
       <section class="set-sec about">
         <h3>关于</h3>
-        <p class="set-desc">今天能不能不下雨 <span id="verText">v1.4.11</span> · NoMoreBoisterous · 常驻系统托盘，双击图标打开面板，右键查看更多操作。天气数据仅供参考。</p>
+        <p class="set-desc">今天能不能不下雨 <span id="verText">v1.5.0</span> · NoMoreBoisterous · 常驻系统托盘，双击图标打开面板，右键查看更多操作。天气数据仅供参考。</p>
         <p class="set-desc">界面字体使用 Noto Sans SC（思源黑体，SIL OFL 1.1 开源），天气数据来自彩云天气 / Open-Meteo。</p>
       </section>
     </div>

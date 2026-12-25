@@ -8,6 +8,8 @@ const DEFAULTS = {
   units: 'c',
   refreshMinutes: 15,
   location: { name: '北京', lat: 39.9042, lon: 116.4074, admin: '中国' },
+  cities: [],
+  defaultCityId: '',
   sources: [
     { id: 'openmeteo', type: 'openmeteo', name: 'Open-Meteo（免密钥）', token: '', baseUrl: '' },
   ],
@@ -96,6 +98,23 @@ class Store {
   loadWeather() {
     try {
       return JSON.parse(fs.readFileSync(this.cacheFile, 'utf8'));
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // 默认城市的天气缓存：主面板可能正在看别的城市，悬停卡片用这份
+  saveDefaultWeather(weather) {
+    try {
+      fs.writeFileSync(path.join(this.dir, 'default-weather.json'), JSON.stringify(weather), 'utf8');
+    } catch (e) {
+      /* 忽略缓存错误 */
+    }
+  }
+
+  loadDefaultWeather() {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(this.dir, 'default-weather.json'), 'utf8'));
     } catch (e) {
       return null;
     }
