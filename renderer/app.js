@@ -813,7 +813,7 @@ function bindEvents() {
   // 点面板空白处收起搜索弹层 / 城市弹层
   document.addEventListener('click', (e) => {
     if ($('searchPop').classList.contains('open')) {
-      if (!e.target.closest('#searchPop') && !e.target.closest('#btnSearch')) closeSearch();
+      if (!e.target.closest('#searchPop') && !e.target.closest('#btnSearch') && !e.target.closest('#btnAddCity')) closeSearch();
     }
     if ($('cityPop').classList.contains('open')) {
       if (!e.target.closest('#cityPop') && !e.target.closest('#btnCitySwitch')) closeCityPop();
@@ -822,7 +822,10 @@ function bindEvents() {
   $('btnDrawerClose').addEventListener('click', closeDrawer);
   $('scrim').addEventListener('click', closeDrawer);
 
-  $('btnAddCity').addEventListener('click', () => {
+  $('btnAddCity').addEventListener('click', (e) => {
+    // 必须阻止冒泡：否则同一次点击会冒到 document，看到 searchPop 刚打开、
+    // 而 target 不在 searchPop 里，立刻又把它关掉（表现为点了没反应）
+    e.stopPropagation();
     closeCityPop();
     openSearch();
   });
