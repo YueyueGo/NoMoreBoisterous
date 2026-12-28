@@ -62,6 +62,8 @@ let defaultWeather = null; // 默认城市的天气（托盘悬停卡片显示�
 let defaultError = null;
 let trayIconKey = '';
 let trayImage = null;
+let trayRenderKey = ''; // 最近一次请求渲染的图标状态
+let trayRenderSeq = 0; // 渲染序号：快速连续变更时只应用最后一次结果
 let hoverHideTimer = null;
 let hoverOnScreen = false; // 悬停卡片逻辑上是否在屏幕上（窗口本身始终是 shown，平时停在屏幕外）
 let hoverPrimed = false; // 是否已完成「停放」：显示过一次，之后只挪位置、不再 hide/show
@@ -99,23 +101,109 @@ function traySnapshot() {
   };
 }
 
-// 注意 Electron 在 Windows 上是用 nativeImage 的 1x 位图直接生成托盘 HICON，
-// addRepresentation 的倍率图并不会被用上；所以固定渲染 32px 源图交给系统缩放：
-// 100%→16px、125%→20px、150%→24px…（和普通 Win32 程序提供 32px 图标一样清晰）。
-// 这样 Windhawk 的 macOS Dock 等会重绘/放大托盘图标的工具下也能正常显示。
-function buildTrayImage() {
-  const opts = traySnapshot();
-  const key = JSON.stringify(opts) + (lastError ? '|err' : '');
-  if (key === trayIconKey && trayImage) return trayImage;
-  trayIconKey = key;
+// 托盘图标：由渲染进程用 Canvas 矢量绘制 128px 高清源图（真实字体数字 + 平滑天气符号），
+// 再交给 Windows 缩放到托盘槽位（100%→16px、125%→20px、150%→24px…）。
+// Electron 在 Windows 上直接用 nativeImage 的 1x 位图生成托盘 HICON，addRepresentation 不生效；
+// 高分辨率源图在系统缩放和 Windhawk 的 macOS Dock 等放大重绘场景下都能保持清晰。
+// 注意旧版点阵 32px 渲染只保留作为渲染进程异常时的兜底。
+const TRAY_SOURCE_SIZE = 128;
+
+function trayKeyOf(opts) {
+  return JSON.stringify(opts) + (lastError ? '|err' : '');
+}
+
+function fallbackTrayImage(opts) {
   try {
-    const img = nativeImage.createFromBuffer(renderTrayIcon({ ...opts, size: 32 }));
-    trayImage = img;
-    return trayImage;
+    return nativeImage.createFromBuffer(renderTrayIcon({ ...opts, size: 32 }));
   } catch (e) {
-    console.error('生成托盘图标失败', e);
+    console.error('生成兜底托盘图标失败', e);
     return appIcon || nativeImage.createEmpty();
   }
+}
+
+function buildTrayImage() {
+  return trayImage || appIcon || nativeImage.createEmpty();
+}
+
+function waitForPanelReady() {
+  return new Promise((resolve) => {
+    if (!panel || panel.isDestroyed() || !panel.webContents.isLoading()) {
+      resolve();
+      return;
+    }
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, 2000);
+    panel.webContents.once('did-finish-load', finish);
+  });
+}
+
+async function buildInitialTrayImage() {
+  await waitForPanelReady();
+  const opts = traySnapshot();
+  const key = trayKeyOf(opts);
+  trayRenderKey = key;
+  const seq = ++trayRenderSeq;
+  try {
+    const dataUrl = await panel.webContents.executeJavaScript(
+      `window.buildTrayIconDataURL ? window.buildTrayIconDataURL(${JSON.stringify(opts)}, ${TRAY_SOURCE_SIZE}) : ''`,
+    );
+    if (seq === trayRenderSeq && trayRenderKey === key && dataUrl) {
+      const img = nativeImage.createFromDataURL(dataUrl);
+      if (!img.isEmpty()) {
+        trayImage = img;
+        trayIconKey = key;
+        return trayImage;
+      }
+    }
+  } catch (e) {
+    console.error('生成高清托盘图标失败，改用兜底图标', e);
+  }
+  if (seq === trayRenderSeq) {
+    trayImage = fallbackTrayImage(opts);
+    trayIconKey = key;
+  }
+  return trayImage;
+}
+
+// 后台重绘托盘图标；连续变化时只采用最后一次的结果
+function renderTrayAsync() {
+  if (!tray) return Promise.resolve(false);
+  const opts = traySnapshot();
+  const key = trayKeyOf(opts);
+  if (key === trayIconKey && trayImage) return Promise.resolve(true);
+  if (!panel || panel.isDestroyed() || panel.webContents.isLoading()) {
+    trayImage = fallbackTrayImage(opts);
+    trayIconKey = key;
+    tray.setImage(trayImage);
+    return Promise.resolve(true);
+  }
+  trayRenderKey = key;
+  const seq = ++trayRenderSeq;
+  return panel.webContents
+    .executeJavaScript(`window.buildTrayIconDataURL ? window.buildTrayIconDataURL(${JSON.stringify(opts)}, ${TRAY_SOURCE_SIZE}) : ''`)
+    .then((dataUrl) => {
+      if (seq !== trayRenderSeq || trayRenderKey !== key) return false;
+      const img = dataUrl ? nativeImage.createFromDataURL(dataUrl) : nativeImage.createEmpty();
+      if (!dataUrl || img.isEmpty()) throw new Error('托盘图标数据为空');
+      trayImage = img;
+      trayIconKey = key;
+      if (tray) tray.setImage(img);
+      return true;
+    })
+    .catch((e) => {
+      console.error('生成高清托盘图标失败，改用兜底图标', e);
+      if (seq !== trayRenderSeq || trayRenderKey !== key) return false;
+      trayImage = fallbackTrayImage(opts);
+      trayIconKey = key;
+      if (tray) tray.setImage(trayImage);
+      return false;
+    });
 }
 
 function tooltipText() {
@@ -144,11 +232,7 @@ function tooltipText() {
 
 function refreshTray() {
   if (!tray) return;
-  try {
-    tray.setImage(buildTrayImage());
-  } catch (e) {
-    console.error(e);
-  }
+  renderTrayAsync();
   // 悬停卡片开启时不能给托盘图标留 tooltip：Electron 没有「移除 tooltip」的接口，
   // setToolTip('') 在 Windows 11 上会变成一个空白的原生提示框——鼠标停在图标上时，
   // 它正好压在悬停卡片右下角（时间旁边那个小灰方块）。只能重建图标，让它从一开始就没有 tooltip。
@@ -1063,8 +1147,12 @@ if (!gotLock) {
 
     registerIpc();
     createPanel();
-    createTray(store.config.tray.hoverPanel === false);
-    refreshTray();
+    // 等面板渲染进程就绪后生成 128px 高清托盘图标，再创建托盘；页面异常时由超时兜底
+    buildInitialTrayImage().then(() => {
+      if (quitting) return;
+      createTray(store.config.tray.hoverPanel === false);
+      refreshTray();
+    });
     applyLoginItem();
 
     nativeTheme.on('updated', () => {
