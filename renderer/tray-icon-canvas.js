@@ -213,10 +213,31 @@
     ctx.restore();
   }
 
+  // 各种符号在 100×100 符号盒内的留白不同，这里统一归一化：s=放大倍数，dx/dy=中心校正（盒百分比）
+  const FIT = {
+    sun: { s: 1.12, dx: 0, dy: 0 },
+    moon: { s: 1.35, dx: 6, dy: 0 },
+    'partly-day': { s: 1.26, dx: -1, dy: 5 },
+    'partly-night': { s: 1.26, dx: -1, dy: 5 },
+    'rain-light': { s: 1.16, dx: 0, dy: 1 },
+    rain: { s: 1.16, dx: 0, dy: 1 },
+    'rain-heavy': { s: 1.16, dx: 0, dy: 1 },
+    'snow-light': { s: 1.18, dx: 0, dy: 1 },
+    snow: { s: 1.18, dx: 0, dy: 1 },
+    thunder: { s: 1.06, dx: 0, dy: -5 },
+    fog: { s: 1.05, dx: 0, dy: -5 },
+    haze: { s: 1.08, dx: 0, dy: -1 },
+    wind: { s: 1.38, dx: 0, dy: 4 },
+    cloud: { s: 1.33, dx: -1, dy: 0 },
+  };
+
   function drawWeather(ctx, kind, pal, cx, cy, size) {
+    const fit = FIT[kind] || { s: 1, dx: 0, dy: 0 };
+    const k = size / 100;
     ctx.save();
-    ctx.translate(cx - size / 2, cy - size / 2);
-    ctx.scale(size / 100, size / 100);
+    ctx.translate(cx + fit.dx * k, cy + fit.dy * k);
+    ctx.scale(k * fit.s, k * fit.s);
+    ctx.translate(-50, -50);
     if (kind === 'sun') drawSun(ctx, pal.sun, 50, 50, 1);
     else if (kind === 'moon') drawMoon(ctx, pal.moon, 48, 50, 1);
     else if (kind === 'partly-day') drawPartly(ctx, false, pal);
@@ -279,13 +300,14 @@
       : (taskbarDark ? MONO_WHITE : (iconTheme === 'white' ? MONO_WHITE : MONO_DARK));
 
     if (mode === 'icon') {
-      drawWeather(ctx, kind, pal, 64, 64, 94);
+      drawWeather(ctx, kind, pal, 64, 64, 112);
     } else if (mode === 'temp') {
-      const fs = label.length > 2 ? 66 : 86;
-      drawTemp(ctx, label, textColor, 64, 66, fs, 112);
+      const fs = label.length > 2 ? 70 : 92;
+      drawTemp(ctx, label, textColor, 64, 65, fs, 118);
     } else {
-      drawWeather(ctx, kind, pal, 64, 41, 80);
-      drawTemp(ctx, label, textColor, 64, 103, 48, 112);
+      // 图标在上、大号温度在下：尽量填满 128 画布，缩小到托盘槽位后仍清楚可读
+      drawWeather(ctx, kind, pal, 64, 34, 72);
+      drawTemp(ctx, label, textColor, 64, 103, 58, 120);
     }
     return canvas.toDataURL('image/png');
   }
