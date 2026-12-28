@@ -65,7 +65,8 @@
           <stop offset="1" stop-color="#FFD45E" stop-opacity="0"/>
         </radialGradient>
         <radialGradient id="mg${uid}" cx="50%" cy="50%" r="50%">
-          <stop offset="0" stop-color="#CFE0FF" stop-opacity="0.38"/>
+          <stop offset="0" stop-color="#CFE0FF" stop-opacity="0.40"/>
+          <stop offset="0.55" stop-color="#CFE0FF" stop-opacity="0.14"/>
           <stop offset="1" stop-color="#CFE0FF" stop-opacity="0"/>
         </radialGradient>
         <mask id="cut${uid}" maskUnits="userSpaceOnUse">
@@ -75,11 +76,15 @@
       </defs>`,
     );
 
+    // 光晕圆必须完整落在 0..64 视口内，否则会被 SVG 边界硬裁成方块（月光光晕最明显）。
+    // 按圆心到四边的距离限制半径，保留少量余量让渐变在外缘自然衰减到 0。
+    const haloR = (cx, cy, r, k) =>
+      Math.min(r * k, cx - 0.5, 64 - cx - 0.5, cy - 0.5, 64 - cy - 0.5);
     const sunCore = (cx, cy, r) =>
-      `<circle cx="${cx}" cy="${cy}" r="${r * 1.95}" fill="url(#gl${uid})"/>` +
+      `<circle cx="${cx}" cy="${cy}" r="${haloR(cx, cy, r, 1.95)}" fill="url(#gl${uid})"/>` +
       `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#su${uid})"/>`;
     const moonCore = (cx, cy, r, path) =>
-      `<circle cx="${cx}" cy="${cy}" r="${r * 1.9}" fill="url(#mg${uid})"/><path d="${path}" fill="url(#mo${uid})"/>`;
+      `<circle cx="${cx}" cy="${cy}" r="${haloR(cx, cy, r, 1.9)}" fill="url(#mg${uid})"/><path d="${path}" fill="url(#mo${uid})"/>`;
 
     const wrap = (inner) =>
       `<g filter="url(#ds${uid})">${inner}</g>`;

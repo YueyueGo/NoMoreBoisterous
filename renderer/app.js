@@ -319,9 +319,12 @@ function renderChart() {
     const it = p.item;
     tip.innerHTML = `<div class="t-time">${String(new Date(it.time).getHours()).padStart(2, '0')}:00 · ${it.text || ''}</div>
       <div class="t-main">${fmtTemp(it.temp)}　${Number(it.precip) > 0 ? '降水 ' + it.precip + 'mm' : (it.pop != null ? '降水概率 ' + it.pop + '%' : '无降水')}</div>`;
-    const tw = 128;
+    // 气泡向上绘制（translate -50%, -100%）：用实际宽高做边界约束，
+    // 否则贴近顶部/左右边缘时会被 .chart-wrap 的 overflow:hidden 裁掉
+    const tw = tip.offsetWidth || 128;
+    const th = tip.offsetHeight || 50;
     tip.style.left = `${Math.min(Math.max(p.x, tw / 2 + 4), wrap.clientWidth - tw / 2 - 4)}px`;
-    tip.style.top = `${Math.max(p.y - 12, 40)}px`;
+    tip.style.top = `${Math.max(p.y - 12, th + 2)}px`;
     tip.classList.add('show');
   });
 
