@@ -1,13 +1,13 @@
 'use strict';
-// 校验托盘图标的多倍率表示，并打印 Windows 实际分配的图标尺寸
+// 校验托盘图标源图尺寸与 Windows 实际分配的托盘槽位
+// Electron 在 Windows 上用 nativeImage 的 1x 位图生成 HICON（倍率图不生效），
+// 所以托盘固定给 32px 源图，由系统缩放到 16/20/24px 的托盘槽位。
 const { app, Tray, nativeImage, screen } = require('electron');
 const { renderTrayIcon } = require('../electron/lib/tray-icon');
 
 app.whenReady().then(() => {
   const base = { code: 'MODERATE_RAIN', isDay: true, temp: 11, mode: 'both', iconTheme: 'auto', taskbarDark: true };
-  const img = nativeImage.createFromBuffer(renderTrayIcon({ ...base, size: 16 }));
-  img.addRepresentation({ scaleFactor: 1.5, width: 24, height: 24, buffer: renderTrayIcon({ ...base, size: 24 }) });
-  img.addRepresentation({ scaleFactor: 2, width: 32, height: 32, buffer: renderTrayIcon({ ...base, size: 32 }) });
+  const img = nativeImage.createFromBuffer(renderTrayIcon({ ...base, size: 32 }));
 
   console.log('IMG size=', JSON.stringify(img.getSize()), 'scales=', JSON.stringify(img.getScaleFactors()));
   const d = screen.getPrimaryDisplay();

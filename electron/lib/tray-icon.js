@@ -104,12 +104,13 @@ function layoutTray(o) {
       ops.push({ sdf: t, color });
     }
   } else {
-    // 大尺寸：图标在上、温度在下
+    // 大尺寸（托盘实际使用的 32px 源图）：天气图标在上、温度在下。
+    // 温度字用实心粗笔画（dotW 0.92），系统把 32px 缩到 16-20px 的托盘槽位后才清楚，不会糊成点阵。
     for (const item of shape) {
-      ops.push({ sdf: G.transform(item.sdf, { scale: 0.62, dy: -0.19, ay: 0.5 }), color: pal[item.role] || pal.cloud });
+      ops.push({ sdf: G.transform(item.sdf, { scale: 0.6, dy: -0.27, ay: 0.5 }), color: pal[item.role] || pal.cloud });
     }
     const font = label.length > 2 ? '3x5' : '5x7';
-    for (const t of G.textOps(label, { x: 0.02, y: 0.63, w: 0.96, h: 0.34, font })) {
+    for (const t of G.textOps(label, { x: 0.03, y: 0.5, w: 0.94, h: 0.46, font, dotW: 0.92, dotR: 0.06, fill: 1 })) {
       ops.push({ sdf: t, color: textColor });
     }
   }

@@ -23,43 +23,72 @@ html, body {
    看起来像多了一圈半透明底色，所以阴影半径必须小于这圈留白 */
 body { padding: 12px; }
 
+/* 卡片底色也注册成颜色，切换天气/昼夜时可平滑过渡 */
+@property --hv-1 { syntax: "<color>"; inherits: false; initial-value: rgba(53, 133, 224, 0.97); }
+@property --hv-2 { syntax: "<color>"; inherits: false; initial-value: rgba(17, 58, 118, 0.98); }
+@property --hv-glow { syntax: "<color>"; inherits: false; initial-value: rgba(255, 255, 255, 0.20); }
+
 .hv {
   position: relative;
   width: 100%; height: 100%;
   border-radius: 18px;
   padding: 13px 16px 11px;
+  --hv-1: rgba(53, 133, 224, 0.97);
+  --hv-2: rgba(17, 58, 118, 0.98);
+  --hv-glow: rgba(255, 255, 255, 0.20);
   background:
-    radial-gradient(120% 90% at 85% -10%, rgba(255, 255, 255, 0.20), transparent 55%),
-    linear-gradient(165deg, rgba(44, 98, 170, 0.97), rgba(22, 56, 110, 0.98));
+    radial-gradient(120% 90% at 85% -10%, var(--hv-glow), transparent 55%),
+    linear-gradient(165deg, var(--hv-1), var(--hv-2));
   border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow: 0 2px 9px rgba(0, 12, 34, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.18);
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  transition: --hv-1 0.9s ease, --hv-2 0.9s ease, --hv-glow 0.9s ease;
   /* 不要入场动画：卡片窗口平时藏着、悬停时才显示，这段动画只在窗口首次加载时
      播一次，之后每次悬停都是直接出现——第一次「淡入上浮」、后面「直接出现」，
      反而像闪了一下。统一成直接显示。 */
 }
 
-.hv[data-cond="clear-night"] { background: radial-gradient(120% 90% at 85% -10%, rgba(160, 180, 255, 0.18), transparent 55%), linear-gradient(165deg, rgba(30, 44, 96, 0.98), rgba(14, 22, 56, 0.98)); }
-.hv[data-cond="cloudy"] { background: radial-gradient(120% 90% at 85% -10%, rgba(255, 255, 255, 0.18), transparent 55%), linear-gradient(165deg, rgba(78, 108, 148, 0.97), rgba(44, 68, 102, 0.98)); }
-.hv[data-cond="rain"] { background: radial-gradient(120% 90% at 85% -10%, rgba(255, 255, 255, 0.18), transparent 55%), linear-gradient(165deg, rgba(48, 94, 148, 0.97), rgba(24, 54, 98, 0.98)); }
-.hv[data-cond="thunder"] { background: radial-gradient(120% 90% at 85% -10%, rgba(200, 200, 255, 0.18), transparent 55%), linear-gradient(165deg, rgba(64, 70, 156, 0.97), rgba(34, 38, 96, 0.98)); }
-.hv[data-cond="snow"] { background: radial-gradient(120% 90% at 85% -10%, rgba(255, 255, 255, 0.24), transparent 55%), linear-gradient(165deg, rgba(88, 132, 178, 0.97), rgba(50, 88, 136, 0.98)); }
-.hv[data-cond="fog"] { background: radial-gradient(120% 90% at 85% -10%, rgba(255, 255, 255, 0.18), transparent 55%), linear-gradient(165deg, rgba(96, 114, 134, 0.97), rgba(62, 80, 102, 0.98)); }
+/* 白天 */
+.hv[data-cond="clear-day"] { --hv-1: rgba(53, 133, 224, 0.97); --hv-2: rgba(17, 58, 118, 0.98); --hv-glow: rgba(255, 255, 255, 0.20); }
+.hv[data-cond="partly-day"] { --hv-1: rgba(77, 143, 220, 0.97); --hv-2: rgba(26, 66, 121, 0.98); --hv-glow: rgba(255, 248, 226, 0.20); }
+.hv[data-cond="cloudy-day"] { --hv-1: rgba(112, 143, 174, 0.97); --hv-2: rgba(46, 74, 104, 0.98); --hv-glow: rgba(255, 255, 255, 0.18); }
+.hv[data-cond="rain-day"] { --hv-1: rgba(75, 130, 185, 0.97); --hv-2: rgba(29, 60, 100, 0.98); --hv-glow: rgba(214, 238, 255, 0.18); }
+.hv[data-cond="snow-day"] { --hv-1: rgba(130, 184, 227, 0.97); --hv-2: rgba(50, 92, 136, 0.98); --hv-glow: rgba(255, 255, 255, 0.24); }
+.hv[data-cond="thunder-day"] { --hv-1: rgba(86, 95, 188, 0.97); --hv-2: rgba(32, 36, 90, 0.98); --hv-glow: rgba(210, 204, 255, 0.18); }
+.hv[data-cond="fog-day"] { --hv-1: rgba(125, 145, 166, 0.97); --hv-2: rgba(62, 81, 103, 0.98); --hv-glow: rgba(240, 245, 250, 0.18); }
+
+/* 夜间 */
+.hv[data-cond="clear-night"] { --hv-1: rgba(29, 47, 110, 0.98); --hv-2: rgba(10, 18, 50, 0.99); --hv-glow: rgba(170, 190, 255, 0.18); }
+.hv[data-cond="partly-night"] { --hv-1: rgba(27, 45, 99, 0.98); --hv-2: rgba(11, 21, 48, 0.99); --hv-glow: rgba(165, 184, 255, 0.16); }
+.hv[data-cond="cloudy-night"] { --hv-1: rgba(42, 51, 72, 0.98); --hv-2: rgba(16, 21, 34, 0.99); --hv-glow: rgba(190, 204, 230, 0.12); }
+.hv[data-cond="rain-night"] { --hv-1: rgba(31, 48, 72, 0.98); --hv-2: rgba(11, 22, 36, 0.99); --hv-glow: rgba(170, 204, 240, 0.14); }
+.hv[data-cond="snow-night"] { --hv-1: rgba(42, 61, 92, 0.98); --hv-2: rgba(16, 28, 48, 0.99); --hv-glow: rgba(196, 220, 255, 0.16); }
+.hv[data-cond="thunder-night"] { --hv-1: rgba(35, 38, 90, 0.98); --hv-2: rgba(11, 12, 34, 0.99); --hv-glow: rgba(188, 184, 255, 0.18); }
+.hv[data-cond="fog-night"] { --hv-1: rgba(51, 60, 74, 0.98); --hv-2: rgba(21, 27, 36, 0.99); --hv-glow: rgba(214, 222, 232, 0.12); }
 
 .hv-glow {
   position: absolute; right: -50px; top: -60px; width: 190px; height: 190px;
   border-radius: 50%; filter: blur(34px); opacity: 0.3;
   background: #ffffff;
   transition: background 0.8s;
+  animation: hvGlow 8s ease-in-out infinite;
+}
+@keyframes hvGlow {
+  0%, 100% { opacity: 0.26; transform: scale(0.96); }
+  50% { opacity: 0.38; transform: scale(1.08); }
 }
 .hv[data-cond="clear-day"] .hv-glow { background: #ffe08a; }
+.hv[data-cond="partly-day"] .hv-glow { background: #ffe3a0; }
 .hv[data-cond="clear-night"] .hv-glow { background: #9fb4ff; }
-.hv[data-cond="rain"] .hv-glow { background: #8fd0ff; }
-.hv[data-cond="snow"] .hv-glow { background: #e8f6ff; }
-.hv[data-cond="thunder"] .hv-glow { background: #c7b8ff; }
-.hv[data-cond="fog"] .hv-glow { background: #dfe8f2; }
+.hv[data-cond="partly-night"] .hv-glow { background: #93a8f5; }
+.hv[data-cond="rain-day"] .hv-glow, .hv[data-cond="rain-night"] .hv-glow { background: #8fd0ff; }
+.hv[data-cond="snow-day"] .hv-glow, .hv[data-cond="snow-night"] .hv-glow { background: #e8f6ff; }
+.hv[data-cond="thunder-day"] .hv-glow, .hv[data-cond="thunder-night"] .hv-glow { background: #c7b8ff; }
+.hv[data-cond="fog-day"] .hv-glow, .hv[data-cond="fog-night"] .hv-glow { background: #dfe8f2; }
+.hv[data-cond="cloudy-day"] .hv-glow { background: #eef3fa; }
+.hv[data-cond="cloudy-night"] .hv-glow { background: #9fb2d0; }
 
 /* 卡片高度固定 208px，行高必须刚性（flex: 0 0 auto）：否则任意一行内容变长，
    flex 会把其它行等比压扁——表现就是底下那条降水提示被「框」压得只剩半行字 */

@@ -99,18 +99,17 @@ function traySnapshot() {
   };
 }
 
-// 尺寸离散渲染 + 多倍率表示：让 Windows 取 16px 原始位图，避免 32→16 缩放糊掉
+// 注意 Electron 在 Windows 上是用 nativeImage 的 1x 位图直接生成托盘 HICON，
+// addRepresentation 的倍率图并不会被用上；所以固定渲染 32px 源图交给系统缩放：
+// 100%→16px、125%→20px、150%→24px…（和普通 Win32 程序提供 32px 图标一样清晰）。
+// 这样 Windhawk 的 macOS Dock 等会重绘/放大托盘图标的工具下也能正常显示。
 function buildTrayImage() {
   const opts = traySnapshot();
   const key = JSON.stringify(opts) + (lastError ? '|err' : '');
   if (key === trayIconKey && trayImage) return trayImage;
   trayIconKey = key;
   try {
-    const img = nativeImage.createFromBuffer(renderTrayIcon({ ...opts, size: 16 }));
-    // 覆盖 Windows 常见缩放比例（125% / 150% / 200%），避免系统把 32px 压到 16px 变糊
-    img.addRepresentation({ scaleFactor: 1.25, width: 20, height: 20, buffer: renderTrayIcon({ ...opts, size: 20 }) });
-    img.addRepresentation({ scaleFactor: 1.5, width: 24, height: 24, buffer: renderTrayIcon({ ...opts, size: 24 }) });
-    img.addRepresentation({ scaleFactor: 2, width: 32, height: 32, buffer: renderTrayIcon({ ...opts, size: 32 }) });
+    const img = nativeImage.createFromBuffer(renderTrayIcon({ ...opts, size: 32 }));
     trayImage = img;
     return trayImage;
   } catch (e) {

@@ -39,16 +39,19 @@ function fmtTime(iso) {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-function condTheme(code) {
-  const c = String(code || 'CLOUDY');
-  if (c.includes('THUNDER') || c.includes('STORM')) return 'thunder';
-  if (c.includes('SNOW')) return 'snow';
-  if (c.includes('RAIN')) return 'rain';
-  if (c.includes('HAZE') || c.includes('FOG') || c.includes('DUST') || c.includes('SAND')) return 'fog';
-  if (c.includes('CLEAR_NIGHT')) return 'clear-night';
-  if (c.includes('CLEAR')) return 'clear-day';
-  if (c.includes('PARTLY')) return 'partly';
-  return 'cloudy';
+// 主题名 = 天气类型 + 昼夜：如 clear-day / rain-night / cloudy-day
+function condTheme(code, isDay) {
+  const c = String(code || 'CLOUDY').toUpperCase();
+  let kind;
+  if (c.includes('THUNDER') || c.includes('STORM')) kind = 'thunder';
+  else if (c.includes('SNOW')) kind = 'snow';
+  else if (c.includes('RAIN')) kind = 'rain';
+  else if (c.includes('HAZE') || c.includes('FOG') || c.includes('DUST') || c.includes('SAND')) kind = 'fog';
+  else if (c.includes('PARTLY')) kind = 'partly';
+  else if (c.includes('CLEAR')) kind = 'clear';
+  else kind = 'cloudy';
+  const night = c.endsWith('_NIGHT') || isDay === false;
+  return `${kind}-${night ? 'night' : 'day'}`;
 }
 
 function toast(msg) {
@@ -102,7 +105,7 @@ function renderHero() {
     return;
   }
 
-  shell.dataset.cond = condTheme(cur.code);
+  shell.dataset.cond = condTheme(cur.code, cur.isDay);
   $('condText').textContent = cur.text || '—';
   $('feelsText').textContent = `体感 ${fmtTemp(cur.feelsLike)}`;
   $('tempVal').textContent = fmtTempNum(cur.temp);

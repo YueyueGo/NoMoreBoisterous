@@ -11,16 +11,19 @@ const conv = (c) => (c === null || c === undefined || Number.isNaN(Number(c))
   : cfg.units === 'f' ? Math.round((Number(c) * 9) / 5 + 32) : Math.round(Number(c)));
 const t = (c) => (conv(c) === null ? '—' : `${conv(c)}°`);
 
-function condTheme(code) {
-  const c = String(code || 'CLOUDY');
-  if (c.includes('THUNDER') || c.includes('STORM')) return 'thunder';
-  if (c.includes('SNOW')) return 'snow';
-  if (c.includes('RAIN')) return 'rain';
-  if (c.includes('HAZE') || c.includes('FOG') || c.includes('DUST') || c.includes('SAND')) return 'fog';
-  if (c.includes('CLEAR_NIGHT')) return 'clear-night';
-  if (c.includes('CLEAR')) return 'clear-day';
-  if (c.includes('PARTLY')) return 'partly';
-  return 'cloudy';
+// 主题名 = 天气类型 + 昼夜：如 clear-day / rain-night / cloudy-day
+function condTheme(code, isDay) {
+  const c = String(code || 'CLOUDY').toUpperCase();
+  let kind;
+  if (c.includes('THUNDER') || c.includes('STORM')) kind = 'thunder';
+  else if (c.includes('SNOW')) kind = 'snow';
+  else if (c.includes('RAIN')) kind = 'rain';
+  else if (c.includes('HAZE') || c.includes('FOG') || c.includes('DUST') || c.includes('SAND')) kind = 'fog';
+  else if (c.includes('PARTLY')) kind = 'partly';
+  else if (c.includes('CLEAR')) kind = 'clear';
+  else kind = 'cloudy';
+  const night = c.endsWith('_NIGHT') || isDay === false;
+  return `${kind}-${night ? 'night' : 'day'}`;
 }
 
 function fmtTime(iso) {
@@ -52,7 +55,7 @@ function render(payload) {
   }
 
   const cur = w.current;
-  hv.dataset.cond = condTheme(cur.code);
+  hv.dataset.cond = condTheme(cur.code, cur.isDay);
   $('hvRain').style.display = '';
   $('hvLoc').textContent = `${w.location.name} · ${cur.text}`;
   $('hvIcon').innerHTML = WeatherIcons.build(cur.code, { size: 56 });

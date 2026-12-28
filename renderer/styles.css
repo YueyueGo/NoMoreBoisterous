@@ -10,6 +10,16 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
+/* 注册为颜色类型，背景渐变里的天空色/光晕才能随天气与昼夜平滑过渡 */
+@property --sky-1 { syntax: "<color>"; inherits: true; initial-value: #3280dc; }
+@property --sky-2 { syntax: "<color>"; inherits: true; initial-value: #1e58aa; }
+@property --sky-3 { syntax: "<color>"; inherits: true; initial-value: #103872; }
+@property --glow-top { syntax: "<color>"; inherits: true; initial-value: rgba(255, 255, 255, 0.30); }
+@property --glow-deep { syntax: "<color>"; inherits: true; initial-value: rgba(4, 20, 56, 0.45); }
+@property --orb-a { syntax: "<color>"; inherits: true; initial-value: rgba(255, 255, 255, 0.24); }
+@property --orb-b { syntax: "<color>"; inherits: true; initial-value: rgba(255, 255, 255, 0.18); }
+@property --orb-c { syntax: "<color>"; inherits: true; initial-value: rgba(255, 255, 255, 0.10); }
+
 :root {
   --text: #ffffff;
   --dim: rgba(255, 255, 255, 0.84);
@@ -56,11 +66,15 @@ body { padding: 0; }
   display: flex;
   flex-direction: column;
   background:
-    radial-gradient(115% 80% at 82% -14%, rgba(255, 255, 255, 0.30), transparent 58%),
-    radial-gradient(95% 70% at -5% 110%, rgba(4, 20, 56, 0.45), transparent 62%),
+    radial-gradient(115% 80% at 82% -14%, var(--glow-top), transparent 58%),
+    radial-gradient(95% 70% at -5% 110%, var(--glow-deep), transparent 62%),
     linear-gradient(172deg, var(--sky-1) 0%, var(--sky-2) 46%, var(--sky-3) 100%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
   animation: shellIn 0.35s ease-out both;
+  transition:
+    --sky-1 1.1s ease, --sky-2 1.1s ease, --sky-3 1.1s ease,
+    --glow-top 1.1s ease, --glow-deep 1.1s ease,
+    --orb-a 1.2s ease, --orb-b 1.2s ease, --orb-c 1.2s ease;
 }
 
 @keyframes shellIn {
@@ -72,13 +86,12 @@ body { padding: 0; }
 .ambient { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .orb {
   position: absolute; border-radius: 50%;
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--orb-a);
   filter: blur(64px);
-  transition: background 1.2s ease;
 }
-.orb-a { width: 640px; height: 380px; left: -170px; top: -180px; background: rgba(255, 255, 255, 0.24); animation: floatA 34s ease-in-out infinite; }
-.orb-b { width: 540px; height: 330px; right: -150px; top: 30px; background: rgba(255, 255, 255, 0.18); animation: floatB 40s ease-in-out infinite; }
-.orb-c { width: 680px; height: 400px; left: 22%; bottom: -250px; background: rgba(255, 255, 255, 0.10); animation: floatA 46s ease-in-out infinite reverse; }
+.orb-a { width: 640px; height: 380px; left: -170px; top: -180px; background: var(--orb-a); animation: floatA 34s ease-in-out infinite; }
+.orb-b { width: 540px; height: 330px; right: -150px; top: 30px; background: var(--orb-b); animation: floatB 40s ease-in-out infinite; }
+.orb-c { width: 680px; height: 400px; left: 22%; bottom: -250px; background: var(--orb-c); animation: floatA 46s ease-in-out infinite reverse; }
 .grain {
   position: absolute; inset: 0; opacity: 0.025; mix-blend-mode: overlay;
   background-image: radial-gradient(rgba(255, 255, 255, 0.7) 0.5px, transparent 0.5px);
@@ -94,15 +107,190 @@ body { padding: 0; }
   50% { transform: translate3d(-56px, 34px, 0); }
 }
 
-/* 天空色随天气变化 */
-.shell[data-cond="clear-day"] { --sky-1: #3585e0; --sky-2: #1f5cb0; --sky-3: #113a76; }
-.shell[data-cond="clear-night"] { --sky-1: #1d2f6e; --sky-2: #12214e; --sky-3: #0a1232; }
-.shell[data-cond="partly"] { --sky-1: #4d8fdc; --sky-2: #2e67ad; --sky-3: #1a4279; }
-.shell[data-cond="cloudy"] { --sky-1: #6d8db2; --sky-2: #48668d; --sky-3: #2d486b; }
-.shell[data-cond="rain"] { --sky-1: #4b82b9; --sky-2: #305a8b; --sky-3: #1d3c64; }
-.shell[data-cond="snow"] { --sky-1: #82b8e3; --sky-2: #5285b4; --sky-3: #325c88; }
-.shell[data-cond="thunder"] { --sky-1: #565fbc; --sky-2: #383f91; --sky-3: #20245a; }
-.shell[data-cond="fog"] { --sky-1: #7d91a6; --sky-2: #5a6f86; --sky-3: #3e5167; }
+/* ---------------- 天气动效层（轻度、缓慢，避免分散注意） ---------------- */
+.fx { position: absolute; inset: 0; overflow: hidden; }
+.fx > div {
+  position: absolute; inset: 0; opacity: 0; pointer-events: none;
+  transition: opacity 1.2s ease;
+}
+
+/* 晴夜 / 多云夜：缓慢闪烁的星点 */
+.fx-stars::before, .fx-stars::after {
+  content: ""; position: absolute; inset: 0;
+  background-repeat: no-repeat;
+  background-image:
+    radial-gradient(1.2px 1.2px at 9% 14%, rgba(255, 255, 255, 0.95), transparent 60%),
+    radial-gradient(1px 1px at 17% 32%, rgba(255, 255, 255, 0.7), transparent 60%),
+    radial-gradient(1.4px 1.4px at 26% 9%, rgba(255, 255, 255, 0.85), transparent 60%),
+    radial-gradient(1px 1px at 33% 24%, rgba(255, 255, 255, 0.6), transparent 60%),
+    radial-gradient(1.1px 1.1px at 44% 13%, rgba(255, 255, 255, 0.8), transparent 60%),
+    radial-gradient(1px 1px at 52% 30%, rgba(255, 255, 255, 0.6), transparent 60%),
+    radial-gradient(1.3px 1.3px at 61% 8%, rgba(255, 255, 255, 0.9), transparent 60%),
+    radial-gradient(1px 1px at 68% 22%, rgba(255, 255, 255, 0.65), transparent 60%),
+    radial-gradient(1.2px 1.2px at 77% 15%, rgba(255, 255, 255, 0.85), transparent 60%),
+    radial-gradient(1px 1px at 85% 28%, rgba(255, 255, 255, 0.6), transparent 60%),
+    radial-gradient(1.1px 1.1px at 92% 10%, rgba(255, 255, 255, 0.8), transparent 60%);
+  animation: twinkle 6s ease-in-out infinite alternate;
+}
+.fx-stars::after {
+  background-position: 46px 34px;
+  animation-duration: 8.5s;
+  animation-delay: -3.5s;
+  opacity: 0.55;
+}
+@keyframes twinkle {
+  from { opacity: 0.35; }
+  to { opacity: 0.95; }
+}
+.shell[data-cond="clear-night"] .fx-stars { opacity: 1; }
+.shell[data-cond="partly-night"] .fx-stars { opacity: 0.65; }
+
+/* 晴天 / 多云白天：右上角柔和的日光呼吸 */
+.fx-sun {
+  left: auto; top: -150px; right: -130px; bottom: auto; width: 440px; height: 440px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 240, 190, 0.42) 0%, rgba(255, 224, 150, 0.18) 38%, transparent 68%);
+  filter: blur(10px);
+  transform-origin: 65% 35%;
+}
+.shell[data-cond="clear-day"] .fx-sun,
+.shell[data-cond="partly-day"] .fx-sun { opacity: 1; animation: sunBreath 9s ease-in-out infinite; }
+.shell[data-cond="partly-day"] .fx-sun { opacity: 0.75; }
+@keyframes sunBreath {
+  0%, 100% { transform: scale(0.96); opacity: 0.72; }
+  50% { transform: scale(1.06); opacity: 1; }
+}
+
+/* 云层：缓慢横向漂移 */
+.fx-clouds {
+  background:
+    radial-gradient(44% 24% at 28% 26%, rgba(255, 255, 255, 0.20), transparent 72%),
+    radial-gradient(40% 22% at 74% 40%, rgba(255, 255, 255, 0.14), transparent 72%),
+    radial-gradient(34% 18% at 52% 14%, rgba(255, 255, 255, 0.10), transparent 72%);
+  filter: blur(14px);
+  animation: cloudDrift 36s ease-in-out infinite alternate;
+}
+@keyframes cloudDrift {
+  from { transform: translate3d(-3.5%, 0, 0) scale(1); }
+  to { transform: translate3d(4%, 1.5%, 0) scale(1.05); }
+}
+.shell[data-cond="cloudy-day"] .fx-clouds { opacity: 0.9; }
+.shell[data-cond="cloudy-night"] .fx-clouds { opacity: 0.45; }
+.shell[data-cond="partly-day"] .fx-clouds { opacity: 0.7; }
+.shell[data-cond="partly-night"] .fx-clouds { opacity: 0.4; }
+.shell[data-cond="rain-day"] .fx-clouds { opacity: 0.75; }
+.shell[data-cond="rain-night"] .fx-clouds { opacity: 0.4; }
+.shell[data-cond="snow-day"] .fx-clouds { opacity: 0.75; }
+.shell[data-cond="snow-night"] .fx-clouds { opacity: 0.4; }
+.shell[data-cond="thunder-day"] .fx-clouds { opacity: 0.85; }
+.shell[data-cond="thunder-night"] .fx-clouds { opacity: 0.45; }
+.shell[data-cond="fog-day"] .fx-clouds { opacity: 0.6; }
+.shell[data-cond="fog-night"] .fx-clouds { opacity: 0.35; }
+
+/* 雨丝：两层不同疏密的斜线匀速下落 */
+.fx-rain::before, .fx-rain::after {
+  content: ""; position: absolute; inset: -20%;
+  will-change: transform;
+  background-repeat: repeat;
+}
+.fx-rain::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='96'%3E%3Cg stroke='%23ffffff' stroke-opacity='0.30' stroke-width='1.3' stroke-linecap='round'%3E%3Cline x1='14' y1='10' x2='8' y2='30'/%3E%3Cline x1='40' y1='46' x2='34' y2='68'/%3E%3Cline x1='22' y1='70' x2='18' y2='84'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 56px 96px;
+  animation: rainFall 0.85s linear infinite;
+}
+.fx-rain::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='88' height='132'%3E%3Cg stroke='%23ffffff' stroke-opacity='0.20' stroke-width='1.1' stroke-linecap='round'%3E%3Cline x1='24' y1='12' x2='16' y2='40'/%3E%3Cline x1='64' y1='56' x2='56' y2='86'/%3E%3Cline x1='38' y1='98' x2='32' y2='122'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 88px 132px;
+  animation: rainFall2 1.25s linear infinite;
+}
+@keyframes rainFall {
+  from { transform: translate3d(0, -96px, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+@keyframes rainFall2 {
+  from { transform: translate3d(0, -132px, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+.shell[data-cond="rain-day"] .fx-rain { opacity: 0.75; }
+.shell[data-cond="rain-night"] .fx-rain { opacity: 0.5; }
+.shell[data-cond="thunder-day"] .fx-rain { opacity: 0.6; }
+.shell[data-cond="thunder-night"] .fx-rain { opacity: 0.42; }
+
+/* 雪花：大颗粒缓落，比雨丝慢很多 */
+.fx-snow::before, .fx-snow::after {
+  content: ""; position: absolute; inset: -20%;
+  will-change: transform;
+  background-repeat: repeat;
+}
+.fx-snow::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='104' height='104'%3E%3Cg fill='%23ffffff' fill-opacity='0.75'%3E%3Ccircle cx='12' cy='16' r='1.6'/%3E%3Ccircle cx='46' cy='10' r='1'/%3E%3Ccircle cx='78' cy='28' r='1.9'/%3E%3Ccircle cx='28' cy='48' r='1.2'/%3E%3Ccircle cx='62' cy='58' r='1.7'/%3E%3Ccircle cx='94' cy='72' r='1.1'/%3E%3Ccircle cx='18' cy='82' r='1.6'/%3E%3Ccircle cx='50' cy='92' r='1.2'/%3E%3Ccircle cx='84' cy='96' r='1.4'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 104px 104px;
+  animation: snowFall 13s linear infinite;
+}
+.fx-snow::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='148' height='148'%3E%3Cg fill='%23ffffff' fill-opacity='0.55'%3E%3Ccircle cx='20' cy='24' r='1.1'/%3E%3Ccircle cx='68' cy='14' r='1.5'/%3E%3Ccircle cx='116' cy='38' r='1'/%3E%3Ccircle cx='40' cy='70' r='1.4'/%3E%3Ccircle cx='92' cy='86' r='1.1'/%3E%3Ccircle cx='132' cy='106' r='1.6'/%3E%3Ccircle cx='24' cy='122' r='1'/%3E%3Ccircle cx='74' cy='136' r='1.3'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 148px 148px;
+  animation: snowFall2 21s linear infinite;
+}
+@keyframes snowFall {
+  from { transform: translate3d(0, -104px, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+@keyframes snowFall2 {
+  from { transform: translate3d(0, -148px, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+.shell[data-cond="snow-day"] .fx-snow { opacity: 0.8; }
+.shell[data-cond="snow-night"] .fx-snow { opacity: 0.5; }
+
+/* 雾：横向缓慢漂移的白色雾带 */
+.fx-fog {
+  background:
+    linear-gradient(180deg, transparent 0%, rgba(255, 255, 255, 0.10) 26%, rgba(255, 255, 255, 0.15) 46%, rgba(255, 255, 255, 0.07) 68%, transparent 100%);
+  filter: blur(18px);
+  animation: fogLayer 28s ease-in-out infinite alternate;
+}
+@keyframes fogLayer {
+  from { transform: translate3d(-4%, 0, 0); }
+  to { transform: translate3d(4%, 0, 0); }
+}
+.shell[data-cond="fog-day"] .fx-fog { opacity: 1; }
+.shell[data-cond="fog-night"] .fx-fog { opacity: 0.55; }
+
+/* 雷暴：很久才出现一次的极弱闪光 */
+.fx-flash {
+  background: radial-gradient(58% 46% at 62% 16%, rgba(224, 228, 255, 0.6), transparent 70%);
+  mix-blend-mode: screen;
+}
+.shell[data-cond="thunder-day"] .fx-flash,
+.shell[data-cond="thunder-night"] .fx-flash { opacity: 1; animation: lightning 11s linear infinite; }
+@keyframes lightning {
+  0%, 84%, 100% { opacity: 0; }
+  84.6% { opacity: 0.38; }
+  85.6% { opacity: 0.05; }
+  86.6% { opacity: 0.28; }
+  88% { opacity: 0; }
+}
+
+/* ---------------- 天空色：天气类型 × 昼夜（共 14 套） ---------------- */
+/* 白天 */
+.shell[data-cond="clear-day"] { --sky-1: #3585e0; --sky-2: #1f5cb0; --sky-3: #113a76; --glow-top: rgba(255, 240, 200, 0.36); --glow-deep: rgba(4, 22, 62, 0.48); }
+.shell[data-cond="partly-day"] { --sky-1: #4d8fdc; --sky-2: #2e67ad; --sky-3: #1a4279; --glow-top: rgba(255, 244, 214, 0.32); --glow-deep: rgba(6, 24, 60, 0.44); }
+.shell[data-cond="cloudy-day"] { --sky-1: #6f8eb0; --sky-2: #48678c; --sky-3: #2c4868; --glow-top: rgba(255, 255, 255, 0.26); --glow-deep: rgba(14, 28, 48, 0.42); }
+.shell[data-cond="rain-day"] { --sky-1: #4a82ba; --sky-2: #2f5a8c; --sky-3: #1c3b64; --glow-top: rgba(204, 230, 255, 0.26); --glow-deep: rgba(6, 20, 44, 0.5); }
+.shell[data-cond="snow-day"] { --sky-1: #86bbe4; --sky-2: #5789b6; --sky-3: #345e88; --glow-top: rgba(255, 255, 255, 0.38); --glow-deep: rgba(18, 40, 72, 0.38); }
+.shell[data-cond="thunder-day"] { --sky-1: #5a62be; --sky-2: #3a4093; --sky-3: #21255c; --glow-top: rgba(214, 208, 255, 0.3); --glow-deep: rgba(8, 10, 40, 0.52); }
+.shell[data-cond="fog-day"] { --sky-1: #8094a9; --sky-2: #5c7188; --sky-3: #3f5268; --glow-top: rgba(244, 248, 252, 0.28); --glow-deep: rgba(26, 36, 48, 0.38); }
+
+/* 夜间：整体压暗并偏向靛蓝/墨色，与白天同天气明显区分 */
+.shell[data-cond$="-night"] { --orb-a: rgba(150, 176, 255, 0.16); --orb-b: rgba(128, 150, 255, 0.11); --orb-c: rgba(118, 138, 220, 0.08); }
+.shell[data-cond="clear-night"] { --sky-1: #1d2f6e; --sky-2: #12214e; --sky-3: #0a1232; --glow-top: rgba(176, 198, 255, 0.20); --glow-deep: rgba(2, 6, 22, 0.58); }
+.shell[data-cond="partly-night"] { --sky-1: #1c2d60; --sky-2: #12204a; --sky-3: #0b1430; --glow-top: rgba(170, 190, 255, 0.18); --glow-deep: rgba(2, 8, 24, 0.56); }
+.shell[data-cond="cloudy-night"] { --sky-1: #2b3347; --sky-2: #1d2434; --sky-3: #111621; --glow-top: rgba(190, 204, 230, 0.14); --glow-deep: rgba(4, 8, 16, 0.55); }
+.shell[data-cond="rain-night"] { --sky-1: #20314a; --sky-2: #152439; --sky-3: #0c1726; --glow-top: rgba(170, 204, 240, 0.16); --glow-deep: rgba(2, 8, 18, 0.58); }
+.shell[data-cond="snow-night"] { --sky-1: #2c4060; --sky-2: #1d2d47; --sky-3: #111d32; --glow-top: rgba(196, 220, 255, 0.18); --glow-deep: rgba(4, 12, 26, 0.55); }
+.shell[data-cond="thunder-night"] { --sky-1: #24275c; --sky-2: #17183e; --sky-3: #0b0c23; --glow-top: rgba(188, 184, 255, 0.20); --glow-deep: rgba(2, 2, 16, 0.6); }
+.shell[data-cond="fog-night"] { --sky-1: #343d4c; --sky-2: #242b37; --sky-3: #161c25; --glow-top: rgba(214, 222, 232, 0.14); --glow-deep: rgba(6, 10, 16, 0.52); }
 
 /* 顶栏 */
 .topbar {
