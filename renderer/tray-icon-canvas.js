@@ -92,16 +92,17 @@
 
   /* 以下坐标都在 100×100 的符号盒里，外层按 size 缩放 */
 
-  function drawCloud(ctx, color, tx, ty, sc) {
+  function drawCloud(ctx, color, tx, ty, sc, grow) {
+    const g = grow || 0;
     ctx.save();
     ctx.fillStyle = color;
     ctx.translate(tx, ty);
     ctx.scale(sc, sc);
     ctx.translate(-50, -50);
-    circle(ctx, 32, 59, 16);
-    circle(ctx, 49, 45, 20);
-    circle(ctx, 69, 55, 16);
-    roundRect(ctx, 18, 54, 66, 22, 11);
+    circle(ctx, 32, 59, 16 + g);
+    circle(ctx, 49, 45, 20 + g);
+    circle(ctx, 69, 55, 16 + g);
+    roundRect(ctx, 18 - g, 54 - g, 66 + 2 * g, 22 + 2 * g, 11 + g);
     ctx.restore();
   }
 
@@ -132,17 +133,22 @@
   }
 
   function drawPartly(ctx, night, pal) {
-    if (night) drawMoon(ctx, pal.moon, 59, 33, 0.64);
-    else drawSun(ctx, pal.sun, 63, 33, 0.58);
-    drawCloud(ctx, pal.cloud, 46, 57, 0.84);
+    if (night) drawMoon(ctx, pal.moon, 60, 32, 0.66);
+    else drawSun(ctx, pal.sun, 64, 32, 0.60);
+    // 在云朵外扩一圈用 destination-out 挖出透明间隙，让太阳/月亮与云不粘成一团
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    drawCloud(ctx, '#000000', 45, 58, 0.82, 4.6);
+    ctx.restore();
+    drawCloud(ctx, pal.cloud, 45, 58, 0.82);
   }
 
   function drawRain(ctx, pal, count) {
-    drawCloud(ctx, pal.cloud, 50, 37, 0.86);
+    drawCloud(ctx, pal.cloud, 50, 35, 0.86);
     ctx.save();
     ctx.strokeStyle = pal.rain;
     const xs = count === 2 ? [40, 60] : count === 3 ? [31, 50, 69] : [25, 42, 59, 76];
-    for (const x of xs) line(ctx, x + 3, 67, x - 2, 86, 8);
+    for (const x of xs) line(ctx, x + 3, 66, x - 3, 89, 9.5);
     ctx.restore();
   }
 
@@ -152,15 +158,15 @@
     ctx.strokeStyle = color;
     for (let i = 0; i < 3; i++) {
       const a = (i * Math.PI) / 3;
-      line(ctx, -Math.cos(a) * r, -Math.sin(a) * r, Math.cos(a) * r, Math.sin(a) * r, 4.6);
+      line(ctx, -Math.cos(a) * r, -Math.sin(a) * r, Math.cos(a) * r, Math.sin(a) * r, 5.4);
     }
     ctx.restore();
   }
 
   function drawSnow(ctx, pal, count) {
-    drawCloud(ctx, pal.cloud, 50, 38, 0.86);
-    const xs = count === 2 ? [38, 62] : [30, 50, 70];
-    for (const x of xs) drawFlake(ctx, pal.snow, x, 79, count === 2 ? 7.5 : 6.5);
+    drawCloud(ctx, pal.cloud, 50, 35, 0.82);
+    const xs = count === 2 ? [37, 63] : [30, 50, 70];
+    for (const x of xs) drawFlake(ctx, pal.snow, x, 81, count === 2 ? 9.5 : 8.2);
   }
 
   function drawThunder(ctx, pal) {
@@ -213,31 +219,7 @@
     ctx.restore();
   }
 
-  // 各种符号在 100×100 符号盒内的留白不同，这里统一归一化：s=放大倍数，dx/dy=中心校正（盒百分比）
-  const FIT = {
-    sun: { s: 1.12, dx: 0, dy: 0 },
-    moon: { s: 1.35, dx: 6, dy: 0 },
-    'partly-day': { s: 1.26, dx: -1, dy: 5 },
-    'partly-night': { s: 1.26, dx: -1, dy: 5 },
-    'rain-light': { s: 1.16, dx: 0, dy: 1 },
-    rain: { s: 1.16, dx: 0, dy: 1 },
-    'rain-heavy': { s: 1.16, dx: 0, dy: 1 },
-    'snow-light': { s: 1.18, dx: 0, dy: 1 },
-    snow: { s: 1.18, dx: 0, dy: 1 },
-    thunder: { s: 1.06, dx: 0, dy: -5 },
-    fog: { s: 1.05, dx: 0, dy: -5 },
-    haze: { s: 1.08, dx: 0, dy: -1 },
-    wind: { s: 1.38, dx: 0, dy: 4 },
-    cloud: { s: 1.33, dx: -1, dy: 0 },
-  };
-
-  function drawWeather(ctx, kind, pal, cx, cy, size) {
-    const fit = FIT[kind] || { s: 1, dx: 0, dy: 0 };
-    const k = size / 100;
-    ctx.save();
-    ctx.translate(cx + fit.dx * k, cy + fit.dy * k);
-    ctx.scale(k * fit.s, k * fit.s);
-    ctx.translate(-50, -50);
+  function drawKind(ctx, kind, pal) {
     if (kind === 'sun') drawSun(ctx, pal.sun, 50, 50, 1);
     else if (kind === 'moon') drawMoon(ctx, pal.moon, 48, 50, 1);
     else if (kind === 'partly-day') drawPartly(ctx, false, pal);
@@ -252,24 +234,148 @@
     else if (kind === 'haze') drawHaze(ctx, pal);
     else if (kind === 'wind') drawWind(ctx, pal);
     else drawCloud(ctx, pal.cloud, 50, 50, 1.04);
+  }
+
+  /* 仅图标模式：先把符号画到离屏画布，再按「墨迹包围盒」等比放大并居中，
+   * 这样每种天气都能铺满整个托盘槽位，又不会被画布边缘裁掉（多云/月牙这类偏心构图尤其明显）。 */
+  function drawWeatherFit(ctx, kind, pal, cx, cy, size) {
+    const T = 200; // 离屏画布 200px = 100×100 符号盒放大 2 倍，扫描包围盒更精确
+    const tmp = document.createElement('canvas');
+    tmp.width = T;
+    tmp.height = T;
+    const t = tmp.getContext('2d');
+    t.scale(2, 2);
+    drawKind(t, kind, pal);
+    const data = t.getImageData(0, 0, T, T).data;
+    let x0 = T, y0 = T, x1 = -1, y1 = -1;
+    for (let y = 0; y < T; y++) {
+      for (let x = 0; x < T; x++) {
+        if (data[(y * T + x) * 4 + 3] > 24) {
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+      }
+    }
+    if (x1 < 0) return;
+    const bw = x1 - x0 + 1;
+    const bh = y1 - y0 + 1;
+    const k = size / Math.max(bw, bh);
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(tmp, x0, y0, bw, bh, cx - (bw * k) / 2, cy - (bh * k) / 2, bw * k, bh * k);
     ctx.restore();
   }
 
-  function drawTemp(ctx, label, color, cx, cy, fontSize, maxWidth) {
+  /* 温度牌底色：按天气类型 + 昼夜区分的两段渐变（上浅下深，白字在下半区保持足够对比度） */
+  const TILE_GRAD = {
+    sun: ['#FF9517', '#CE5400'],
+    'partly-day': ['#FF9317', '#C75000'],
+    moon: ['#4C69CA', '#1A2868'],
+    'partly-night': ['#4F6AC0', '#1F2C6E'],
+    cloud: ['#829ABD', '#445A7C'],
+    'rain-light': ['#4BA3EE', '#1B60C0'],
+    rain: ['#3E9BF0', '#1758BA'],
+    'rain-heavy': ['#3485D8', '#0F4496'],
+    'snow-light': ['#5DAEE8', '#2A6CB4'],
+    snow: ['#56A8E6', '#2565AE'],
+    thunder: ['#9277F2', '#4529B4'],
+    fog: ['#8A9DB4', '#4A5C74'],
+    haze: ['#C2914A', '#7E5214'],
+    wind: ['#6FA9CC', '#2E668C'],
+  };
+  const TILE_NIGHT = {
+    cloud: ['#56678A', '#232D46'],
+    'rain-light': ['#3F84D0', '#123069'],
+    rain: ['#3478CA', '#0F2E66'],
+    'rain-heavy': ['#2863AE', '#0B2554'],
+    'snow-light': ['#5C9CD6', '#234A88'],
+    snow: ['#5494CF', '#1F4583'],
+    thunder: ['#755DD4', '#2D1C74'],
+    fog: ['#697A92', '#2E394B'],
+    haze: ['#856E50', '#3E301B'],
+    wind: ['#5587A8', '#23445F'],
+  };
+  const TILE_MONO = {
+    white: { grad: ['#FFFFFF', '#E6EBF3'], text: '#0E1524' },
+    dark: { grad: ['#2B3445', '#0C1018'], text: '#FFFFFF' },
+  };
+  const TILE_WHITE_TEXT = '#FFFFFF';
+
+  /**
+   * 把温度数字按可用盒子的宽高「墨迹填充」居中绘制：数字尽量大，负号用短横条单独画（比字体自带负号更紧凑）。
+   * @returns {number} 实际使用的字号
+   */
+  function drawTempFit(ctx, label, color, cx, cy, maxW, maxH, shade) {
+    const neg = label.charAt(0) === '-';
+    const digits = neg ? label.slice(1) : label;
     const family = '"Segoe UI Variable Display", "Segoe UI", "Noto Sans SC", "Microsoft YaHei UI", sans-serif';
+    const barW = 30, barT = 13, gap = 11; // 100px 字号下的负号尺寸
     ctx.save();
     ctx.fillStyle = color;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    let fs = fontSize;
-    ctx.font = `700 ${fs}px ${family}`;
-    const w = ctx.measureText(label).width;
-    if (maxWidth && w > maxWidth) {
-      fs = Math.floor(fs * (maxWidth / w));
-      ctx.font = `700 ${fs}px ${family}`;
+    ctx.strokeStyle = color;
+    ctx.lineCap = 'round';
+    if (shade) {
+      ctx.shadowColor = 'rgba(0,0,0,0.28)';
+      ctx.shadowBlur = 3.2;
+      ctx.shadowOffsetY = 1.6;
     }
-    ctx.fillText(label, cx, cy + 1);
+    ctx.font = `900 100px ${family}`;
+    const m = ctx.measureText(digits);
+    const inkW = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+    const inkH = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+    const totalW = inkW + (neg ? barW + gap : 0);
+    const k = Math.min(maxW / totalW, maxH / inkH);
+    const w = totalW * k;
+    const h = inkH * k;
+    const x0 = cx - w / 2;
+    const top = cy - h / 2;
+    if (neg) {
+      const bh = barT * k;
+      roundRect(ctx, x0, cy - bh / 2, barW * k, bh, bh / 2);
+    }
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = `900 ${100 * k}px ${family}`;
+    const dx = x0 + (neg ? (barW + gap) * k : 0);
+    const baseY = top + m.actualBoundingBoxAscent * k;
+    ctx.fillText(digits, dx + m.actualBoundingBoxLeft * k, baseY);
     ctx.restore();
+    return 100 * k;
+  }
+
+  /** 画圆角温度牌底：纵向渐变 + 顶部一层很淡的高光；mono 牌加一圈细内描边，浅色任务栏上边界更清楚 */
+  function drawTile(ctx, colors, x, y, sz, r, mono) {
+    ctx.save();
+    const g = ctx.createLinearGradient(0, y, 0, y + sz);
+    g.addColorStop(0, colors[0]);
+    g.addColorStop(1, colors[1]);
+    ctx.fillStyle = g;
+    roundRect(ctx, x, y, sz, sz, r);
+    ctx.clip();
+    const hi = ctx.createLinearGradient(0, y, 0, y + sz * 0.55);
+    hi.addColorStop(0, 'rgba(255,255,255,0.20)');
+    hi.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = hi;
+    ctx.fillRect(x, y, sz, sz * 0.55);
+    ctx.restore();
+    if (mono) {
+      const light = colors[0] === '#FFFFFF';
+      ctx.save();
+      ctx.strokeStyle = light ? 'rgba(15,22,36,0.16)' : 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(x + r, y + 1.25);
+      ctx.arcTo(x + sz - 1.25, y + 1.25, x + sz - 1.25, y + sz - 1.25, r);
+      ctx.arcTo(x + sz - 1.25, y + sz - 1.25, x + 1.25, y + sz - 1.25, r);
+      ctx.arcTo(x + 1.25, y + sz - 1.25, x + 1.25, y + 1.25, r);
+      ctx.arcTo(x + 1.25, y + 1.25, x + sz - 1.25, y + 1.25, r);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   /**
@@ -298,16 +404,40 @@
     const textColor = iconTheme === 'dark'
       ? MONO_DARK
       : (taskbarDark ? MONO_WHITE : (iconTheme === 'white' ? MONO_WHITE : MONO_DARK));
+    // 「仅温度」彩色模式：数字用天气主色（深/浅任务栏各一套）
+    const vividTemp = {
+      sun: pal.sun, moon: pal.moon, cloud: pal.cloud,
+      'partly-day': pal.sun, 'partly-night': pal.moon,
+      'rain-light': pal.rain, rain: pal.rain, 'rain-heavy': pal.rain,
+      'snow-light': pal.snow, snow: pal.snow, thunder: pal.bolt,
+      fog: pal.fog, haze: pal.fog, wind: pal.fog,
+    };
 
     if (mode === 'icon') {
-      drawWeather(ctx, kind, pal, 64, 64, 112);
+      // 仅图标：符号按墨迹包围盒铺满整块画布，小尺寸下轮廓仍然清楚
+      drawWeatherFit(ctx, kind, pal, 64, 64, 124);
     } else if (mode === 'temp') {
-      const fs = label.length > 2 ? 70 : 92;
-      drawTemp(ctx, label, textColor, 64, 65, fs, 118);
+      // 仅温度：纯数字铺满画布（无底色块）
+      let color = textColor;
+      if (iconTheme === 'color') color = vividTemp[kind] || textColor;
+      drawTempFit(ctx, label, color, 64, 64, 116, 102);
     } else {
-      // 图标在上、大号温度在下：尽量填满 128 画布，缩小到托盘槽位后仍清楚可读
-      drawWeather(ctx, kind, pal, 64, 34, 72);
-      drawTemp(ctx, label, textColor, 64, 103, 58, 120);
+      // 图标+温度：圆角温度牌 + 铺满的大号数字。20px 槽位里放不下「符号 + 数字」两样细节，
+      // 所以只保留最容易读的温度数字，天气类型交给底色区分（彩色/跟随系统时）。
+      let grad, color, mono = false;
+      if (iconTheme === 'white' || iconTheme === 'dark') {
+        const m = TILE_MONO[iconTheme];
+        grad = m.grad;
+        color = m.text;
+        mono = true;
+      } else {
+        const night = opts.isDay === false || String(opts.code || '').toUpperCase().endsWith('_NIGHT');
+        const table = night && TILE_NIGHT[kind] ? TILE_NIGHT : TILE_GRAD;
+        grad = table[kind] || TILE_GRAD.cloud;
+        color = TILE_WHITE_TEXT;
+      }
+      drawTile(ctx, grad, 2, 2, 124, 30, mono);
+      drawTempFit(ctx, label, color, 64, 64, 96, 76, !mono);
     }
     return canvas.toDataURL('image/png');
   }
