@@ -306,13 +306,16 @@
 
   /**
    * 把温度数字按可用盒子的宽高「墨迹填充」居中绘制：数字尽量大，负号用短横条单独画（比字体自带负号更紧凑）。
+   * 逐字排版：每个数字的墨迹高度统一拉到最高数字的高度、顶底对齐——字体里 1 比 5 高 2px、5 又略低于基线，
+   * 整串一次 fillText 时在 20px 槽位里会看起来像「1 高 5 低」的歪斜，逐字对齐后整排数字是平的。
    * @returns {number} 实际使用的字号
    */
   function drawTempFit(ctx, label, color, cx, cy, maxW, maxH, shade) {
     const neg = label.charAt(0) === '-';
-    const digits = neg ? label.slice(1) : label;
+    const digits = (neg ? label.slice(1) : label).split('');
     const family = '"Segoe UI Variable Display", "Segoe UI", "Noto Sans SC", "Microsoft YaHei UI", sans-serif';
     const barW = 30, barT = 13, gap = 11; // 100px 字号下的负号尺寸
+    const track = 11; // 100px 字号下相邻数字墨迹之间的间隙
     ctx.save();
     ctx.fillStyle = color;
     ctx.strokeStyle = color;
@@ -322,26 +325,41 @@
       ctx.shadowBlur = 3.2;
       ctx.shadowOffsetY = 1.6;
     }
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
     ctx.font = `900 100px ${family}`;
-    const m = ctx.measureText(digits);
-    const inkW = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
-    const inkH = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-    const totalW = inkW + (neg ? barW + gap : 0);
-    const k = Math.min(maxW / totalW, maxH / inkH);
-    const w = totalW * k;
-    const h = inkH * k;
+    const glyphs = digits.map((ch) => {
+      const m = ctx.measureText(ch);
+      const l = m.actualBoundingBoxLeft;
+      const r = m.actualBoundingBoxRight;
+      const a = m.actualBoundingBoxAscent;
+      const d = m.actualBoundingBoxDescent;
+      return { ch, l, r, a, d, w: l + r, h: a + d };
+    });
+    const H100 = Math.max.apply(null, glyphs.map((g) => g.h).concat([1]));
+    const W100 = glyphs.reduce((s, g) => s + g.w, 0)
+      + track * (glyphs.length - 1)
+      + (neg ? barW + gap : 0);
+    const k = Math.min(maxW / W100, maxH / H100);
+    const w = W100 * k;
+    const h = H100 * k;
     const x0 = cx - w / 2;
     const top = cy - h / 2;
     if (neg) {
       const bh = barT * k;
       roundRect(ctx, x0, cy - bh / 2, barW * k, bh, bh / 2);
     }
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    ctx.font = `900 ${100 * k}px ${family}`;
-    const dx = x0 + (neg ? (barW + gap) * k : 0);
-    const baseY = top + m.actualBoundingBoxAscent * k;
-    ctx.fillText(digits, dx + m.actualBoundingBoxLeft * k, baseY);
+    let x = x0 + (neg ? (barW + gap) * k : 0);
+    for (const g of glyphs) {
+      // 横向按统一比例 k 缩放；纵向把每个字的墨迹高度拉到 H100*k，使顶边、底边都齐平
+      const sy = g.h > 0 ? (H100 * k) / g.h : k;
+      ctx.save();
+      ctx.translate(x, top);
+      ctx.scale(k, sy);
+      ctx.fillText(g.ch, g.l, g.a);
+      ctx.restore();
+      x += g.w * k + track * k;
+    }
     ctx.restore();
     return 100 * k;
   }
