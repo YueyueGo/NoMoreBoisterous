@@ -32,6 +32,21 @@ function fmtTime(iso) {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+// 「更新」时间的完整写法：今天只显示 HH:mm；昨天/更早的数据必须带上日期，
+// 免得休眠一整晚后残留的「18:22 更新」被当成今天傍晚刚刷新的
+function fmtStamp(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const hm = fmtTime(iso);
+  const now = new Date();
+  const day0 = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day0(now) - day0(d)) / 86400000);
+  if (diff === 0) return hm;
+  if (diff === 1) return `昨天 ${hm}`;
+  const md = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return d.getFullYear() === now.getFullYear() ? `${md} ${hm}` : `${d.getFullYear()}-${md} ${hm}`;
+}
+
 function render(payload) {
   cfg = (payload && payload.config) || cfg;
   const w = payload && payload.weather;
@@ -74,7 +89,7 @@ function render(payload) {
 
   const d0 = w.daily && w.daily[0];
   $('hvRange').textContent = d0 ? `最高 ${t(d0.max)} / 最低 ${t(d0.min)}` : '';
-  $('hvTime').textContent = `${err ? '⚠ 离线 · ' : ''}${fmtTime(w.updatedAt)} 更新`;
+  $('hvTime').textContent = `${err ? '⚠ 离线 · ' : ''}${fmtStamp(w.updatedAt)} 更新`;
 
   // 未来两小时降水提示
   const rainBox = $('hvRain');

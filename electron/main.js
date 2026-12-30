@@ -1,6 +1,6 @@
 'use strict';
 const {
-  app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, nativeTheme, screen, shell, dialog, desktopCapturer,
+  app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, nativeTheme, screen, shell, dialog, desktopCapturer, powerMonitor,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -56,12 +56,14 @@ let refreshing = false;
 let queuedTask = null;
 let refreshSeq = 0;
 let refreshTimer = null;
+let lastAttemptAt = 0; // 最近一次真正发出刷新请求的时间（休眠唤醒后据此判断数据是否已经过旧）
 let lastWeather = null; // 主面板当前查看城市的天气
 let lastError = null;
 let defaultWeather = null; // 默认城市的天气（托盘悬停卡片显示）
 let defaultError = null;
 let trayIconKey = '';
 let trayImage = null;
+let trayImageIsFallback = false; // 当前托盘图是兜底点阵图；下次 refreshTray 时要再试一次高清重绘
 let trayRenderKey = ''; // 最近一次请求渲染的图标状态
 let trayRenderSeq = 0; // 渲染序号：快速连续变更时只应用最后一次结果
 let hoverHideTimer = null;
@@ -70,6 +72,7 @@ let hoverPrimed = false; // 是否已完成「停放」：显示过一次，之�
 let hoverInteractive = false; // 鼠标是否正停在卡片的链接上（此时窗口不再穿透，可以点击）
 let trayHasTip = false; // 托盘图标当前是否带着 tooltip（Win11 上无法清空，只能重建）
 let hoverShowTimer = null;
+let hoverShowSeq = 0; // 每次悬停显隐/销毁递增，作废还没执行的旧 reveal 回调
 let hoverPending = null;
 let appIcon = null;
 
@@ -125,6 +128,38 @@ function buildTrayImage() {
   return trayImage || appIcon || nativeImage.createEmpty();
 }
 
+// 在面板渲染进程里执行脚本并加超时保护：机器休眠/唤醒后渲染进程偶尔会卡住，
+// executeJavaScript 的 Promise 可能一直不结算；没有超时的话托盘图标会永久停在旧数据上
+// （温度、昼夜底色都不再变），所以超时后当作失败处理，改用兜底图并稍后重试。
+function evalInPanel(code, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    if (!panel || panel.isDestroyed() || panel.webContents.isDestroyed()) {
+      reject(new Error('面板不可用'));
+      return;
+    }
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('面板渲染进程响应超时'));
+    }, timeoutMs || 1500);
+    panel.webContents.executeJavaScript(code).then(
+      (v) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+}
+
 function waitForPanelReady() {
   return new Promise((resolve) => {
     if (!panel || panel.isDestroyed() || !panel.webContents.isLoading()) {
@@ -150,7 +185,7 @@ async function buildInitialTrayImage() {
   trayRenderKey = key;
   const seq = ++trayRenderSeq;
   try {
-    const dataUrl = await panel.webContents.executeJavaScript(
+    const dataUrl = await evalInPanel(
       `window.buildTrayIconDataURL ? window.buildTrayIconDataURL(${JSON.stringify(opts)}, ${TRAY_SOURCE_SIZE}) : ''`,
     );
     if (seq === trayRenderSeq && trayRenderKey === key && dataUrl) {
@@ -158,6 +193,7 @@ async function buildInitialTrayImage() {
       if (!img.isEmpty()) {
         trayImage = img;
         trayIconKey = key;
+        trayImageIsFallback = false;
         return trayImage;
       }
     }
@@ -167,6 +203,7 @@ async function buildInitialTrayImage() {
   if (seq === trayRenderSeq) {
     trayImage = fallbackTrayImage(opts);
     trayIconKey = key;
+    trayImageIsFallback = true;
   }
   return trayImage;
 }
@@ -176,23 +213,24 @@ function renderTrayAsync() {
   if (!tray) return Promise.resolve(false);
   const opts = traySnapshot();
   const key = trayKeyOf(opts);
-  if (key === trayIconKey && trayImage) return Promise.resolve(true);
+  if (key === trayIconKey && trayImage && !trayImageIsFallback) return Promise.resolve(true);
   if (!panel || panel.isDestroyed() || panel.webContents.isLoading()) {
     trayImage = fallbackTrayImage(opts);
     trayIconKey = key;
+    trayImageIsFallback = true;
     tray.setImage(trayImage);
     return Promise.resolve(true);
   }
   trayRenderKey = key;
   const seq = ++trayRenderSeq;
-  return panel.webContents
-    .executeJavaScript(`window.buildTrayIconDataURL ? window.buildTrayIconDataURL(${JSON.stringify(opts)}, ${TRAY_SOURCE_SIZE}) : ''`)
+  return evalInPanel(`window.buildTrayIconDataURL ? window.buildTrayIconDataURL(${JSON.stringify(opts)}, ${TRAY_SOURCE_SIZE}) : ''`)
     .then((dataUrl) => {
       if (seq !== trayRenderSeq || trayRenderKey !== key) return false;
       const img = dataUrl ? nativeImage.createFromDataURL(dataUrl) : nativeImage.createEmpty();
       if (!dataUrl || img.isEmpty()) throw new Error('托盘图标数据为空');
       trayImage = img;
       trayIconKey = key;
+      trayImageIsFallback = false;
       if (tray) tray.setImage(img);
       return true;
     })
@@ -201,6 +239,7 @@ function renderTrayAsync() {
       if (seq !== trayRenderSeq || trayRenderKey !== key) return false;
       trayImage = fallbackTrayImage(opts);
       trayIconKey = key;
+      trayImageIsFallback = true;
       if (tray) tray.setImage(trayImage);
       return false;
     });
@@ -273,6 +312,7 @@ async function runRefresh(task) {
     return { ok: true, queued: true };
   }
   refreshing = true;
+  lastAttemptAt = Date.now();
   const seq = ++refreshSeq;
   broadcast('weather:loading', true);
   try {
@@ -348,6 +388,10 @@ function refreshCurrent() {
     } catch (err) {
       if (seq !== refreshSeq) return { ok: false, stale: true };
       lastError = { message: err.message || '获取失败', code: err.code || 'ERROR' };
+      if (sameCity(defaultCityOf(store.config), loc)) {
+        defaultError = lastError;
+        pushHoverIfVisible();
+      }
       refreshTray();
       broadcast('weather:error', lastError);
       return { ok: false, error: lastError };
@@ -454,6 +498,18 @@ function createPanel() {
     // 失焦不自动隐藏，保持桌面常驻查看
   });
 
+  // 面板渲染进程异常退出（休眠唤醒、显卡驱动重置后偶发）时自动重载；
+  // 加载完成后顺带重绘托盘，把之前因渲染进程不可用而降级的兜底图标换回高清温度牌
+  panel.webContents.on('render-process-gone', () => {
+    if (quitting || SHOT_MODE) return;
+    setTimeout(() => {
+      if (panel && !panel.isDestroyed()) panel.webContents.reload();
+    }, 500);
+  });
+  panel.webContents.on('did-finish-load', () => {
+    if (tray) refreshTray();
+  });
+
   panel.once('ready-to-show', () => {
     if (SHOT_MODE) {
       panel.show();
@@ -482,6 +538,25 @@ function togglePanel() {
   else showPanel();
 }
 
+// 丢弃当前悬停卡片窗口（渲染进程已退出/卡死时）：窗口搬运而不是 hide/show 的显隐方式下，
+// 渲染进程若在停放期间挂掉，Windows 会一直显示最后一帧旧画面（底部时间停在很久以前）。
+// 销毁后下次悬停会重新创建窗口并渲染最新数据，绝不会露出旧帧。
+function disposeHover() {
+  hoverOnScreen = false;
+  hoverPrimed = false;
+  hoverInteractive = false;
+  hoverShowSeq++;
+  const w = hoverWin;
+  hoverWin = null;
+  if (w && !w.isDestroyed()) {
+    try {
+      w.destroy();
+    } catch (e) {
+      /* 已经销毁 */
+    }
+  }
+}
+
 function createHoverWindow() {
   hoverWin = new BrowserWindow({
     width: HOVER_W,
@@ -498,6 +573,7 @@ function createHoverWindow() {
     backgroundColor: '#00000000',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
+  const win = hoverWin;
   hoverWin.setAlwaysOnTop(true, 'screen-saver');
   // 卡片平时整块鼠标穿透（否则会挡住托盘图标，点下去落在卡片上，面板打不开）；
   // 带 forward 让鼠标在卡片上移动时仍把 mousemove 转发给页面——页面据此发现
@@ -505,7 +581,15 @@ function createHoverWindow() {
   setHoverPassthrough(true);
   hoverWin.loadFile(path.join(ROOT, 'renderer', 'hover.html'));
   hoverWin.webContents.on('did-finish-load', () => {
-    if (hoverPending) hoverWin.webContents.send('hover:data', hoverPending);
+    if (hoverPending && hoverWin === win) hoverWin.webContents.send('hover:data', hoverPending);
+  });
+  // 休眠唤醒/显卡驱动重置后渲染进程可能异常退出或卡死；此时旧画面会一直留在屏幕上，
+  // 必须销毁窗口，下次悬停重建，才能保证卡片内容与数据一致
+  hoverWin.webContents.on('render-process-gone', () => {
+    if (hoverWin === win) setTimeout(disposeHover, 30);
+  });
+  hoverWin.webContents.on('unresponsive', () => {
+    if (hoverWin === win) disposeHover();
   });
   // 首次绘制完成后就把窗口「停放」到屏幕外并一直保持 shown。
   // Windows 对透明无边框窗口每次 hide→show 都会播一段约 300ms 的淡入，
@@ -515,10 +599,12 @@ function createHoverWindow() {
     if (!SHOT_MODE) primeHover();
   });
   hoverWin.on('closed', () => {
-    hoverWin = null;
-    hoverOnScreen = false;
-    hoverPrimed = false;
-    hoverInteractive = false;
+    if (hoverWin === win) {
+      hoverWin = null;
+      hoverOnScreen = false;
+      hoverPrimed = false;
+      hoverInteractive = false;
+    }
   });
 }
 
@@ -670,35 +756,51 @@ function fitHover(pos) {
 
 function showHover() {
   if (!store.config.tray.hoverPanel) return;
-  if (!hoverWin) createHoverWindow();
+  if (!hoverWin || hoverWin.isDestroyed()) createHoverWindow();
   hoverPending = hoverPayload();
   const pos = hoverPosition();
+  const seq = ++hoverShowSeq;
+  const win = hoverWin;
 
   // 卡片显隐只靠「屏幕外停放 ↔ 挪到目标位置」：不再 hide()/show()，也不再改
   // 置顶/穿透状态——透明置顶窗口每次改状态都会重新合成，每次 hide→show 还会被
   // Windows 淡入一次，那正是「后续每次悬停闪一下」的原因。
   const reveal = () => {
-    if (!hoverWin || hoverWin.isDestroyed() || !store.config.tray.hoverPanel) return;
-    hoverWin.webContents.send('hover:data', hoverPending);
+    if (seq !== hoverShowSeq) return;
+    if (!hoverWin || hoverWin !== win || win.isDestroyed() || !store.config.tray.hoverPanel) return;
+    try {
+      win.webContents.send('hover:data', hoverPending);
+    } catch (e) {
+      disposeHover();
+      showHover();
+      return;
+    }
     if (!hoverPrimed) primeHover(); // 兜底：ready-to-show 还没来
     fitHover(pos);
     hoverOnScreen = true;
     logHover(pos);
   };
 
-  if (hoverWin.webContents.isLoading()) {
+  if (win.webContents.isLoading()) {
     // 首次悬停：等页面加载完、数据送到再显示，避免先露出一帧空白/旧内容
-    hoverWin.webContents.once('did-finish-load', () => setTimeout(reveal, 30));
+    win.webContents.once('did-finish-load', () => setTimeout(reveal, 30));
     return;
   }
   // 先发数据，等渲染进程把新内容画上去再显示
-  hoverWin.webContents.send('hover:data', hoverPending);
+  try {
+    win.webContents.send('hover:data', hoverPending);
+  } catch (e) {
+    disposeHover();
+    showHover();
+    return;
+  }
   setTimeout(reveal, 20);
 }
 
 function hideHover() {
   if (!hoverWin || hoverWin.isDestroyed() || !hoverOnScreen) return;
   hoverOnScreen = false;
+  hoverShowSeq++;
   clearTimeout(hoverHideTimer);
   setHoverPassthrough(true); // 下次出现时仍是穿透状态
   // 不 hide()：挪回屏幕外停放，下次出现时不需要 show，就不会被系统淡入
@@ -1159,6 +1261,17 @@ if (!gotLock) {
       trayIconKey = '';
       refreshTray();
     });
+
+    // 休眠期间 setTimeout 不会按时触发，昨天傍晚的数据可能原样留到今天早上；
+    // 唤醒/解锁时只要距上次刷新超过 1 分钟就立刻重拉一次（当前城市 + 默认城市），
+    // 并重新开始计时，不再苦等被休眠暂停过的旧定时器。
+    const onSystemWake = () => {
+      if (!store) return;
+      if (!lastAttemptAt || Date.now() - lastAttemptAt > 60 * 1000) refreshAll();
+      else scheduleNext();
+    };
+    powerMonitor.on('resume', onSystemWake);
+    powerMonitor.on('unlock-screen', onSystemWake);
 
     refreshAll();
   });
